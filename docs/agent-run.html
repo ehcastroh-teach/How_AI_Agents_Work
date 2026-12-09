@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One agent run, step by step</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+/* VOICE: a lecture handout that walks one prompt through an agent loop.
+   IDEA: a flight recorder: the loop diagram says where we are, the context stack says what the model will read next.
+   PICTURE: loop strip (stage highlighted) plus a growing stack of context blocks coloured by source.
+   COLOUR and TYPE: house tokens, accent for the current stage; six flat source colours for blocks. Zilla Slab, Source Serif 4, Barlow Condensed.
+   LAYOUT: header, controls, step rail, loop strip, then text beside the stack; phones stack visuals above text. */
+:root{
+  color-scheme: light;
+  --paper: light-dark(#F5F2EC, #161513);
+  --ink: light-dark(#1C1A17, #EDE8DF);
+  --muted: light-dark(#5E5850, #A59E92);
+  --accent: light-dark(#A8561A, #E0843E);
+  --rule: light-dark(#8E8982, #68635B);
+  --tint1: light-dark(#E6E2D8, #22201D);
+  --tint2: light-dark(#CBC7BA, #34312C);
+  --s-you: light-dark(#1C1A17, #EDE8DF);
+  --s-harness: light-dark(#CBC7BA, #4A463F);
+  --s-reason: light-dark(#EBD3B5, #5E4428);
+  --s-call: light-dark(#1F6E6A, #6CC3BB);
+  --s-result: light-dark(#5A6E22, #A9C77A);
+  --s-hook: light-dark(#6B3F7A, #C9A0D6);
+  --serif: 'Source Serif 4', Georgia, serif;
+  --slab: 'Zilla Slab', Georgia, serif;
+  --cond: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font-family:var(--serif);font-size:20px;line-height:1.45;overflow-x:clip}
+main{max-width:1280px;margin:0 auto;padding:16px 32px 32px}
+.eyebrow{font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;font-weight:600;font-size:18px;color:var(--accent);margin:0}
+h1{font-family:var(--slab);font-weight:700;font-size:44px;line-height:1.1;margin:2px 0 4px}
+.lede{color:var(--muted);margin:0 0 10px;max-width:110ch}
+.label{font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;font-weight:600;font-size:17px;color:var(--muted);margin:0 0 4px}
+.btn{font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;font-weight:600;font-size:20px;color:var(--ink);background:transparent;border:2px solid var(--ink);border-radius:8px;padding:7px 16px;cursor:pointer;min-height:44px}
+.btn:hover{background:var(--tint1)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--paper)}
+.btn[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.btn[disabled]{opacity:.4;cursor:default}
+button:focus-visible,summary:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+small,.small{font-size:20px;line-height:1.35;color:var(--muted)}
+kbd{font-family:var(--mono);font-size:.9em;border:2px solid var(--rule);border-radius:5px;padding:0 6px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.task{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:baseline;border:2px solid var(--ink);border-radius:10px;background:var(--tint1);padding:6px 16px;margin:0 0 12px}
+.task .label{margin:0}
+.task p{margin:0;font-family:var(--mono);font-size:20px;line-height:1.4}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;border-bottom:3px solid var(--ink)}
+.tab{font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;font-weight:600;font-size:22px;color:var(--ink);background:transparent;border:2px solid var(--ink);border-bottom:0;border-radius:8px 8px 0 0;padding:6px 20px;cursor:pointer;min-height:44px}
+.tab[aria-selected="true"]{background:var(--ink);color:var(--paper)}
+.tab:hover{background:var(--tint1)}.tab[aria-selected="true"]:hover{background:var(--ink)}
+@media (max-width:600px){.task{grid-template-columns:1fr}}
+</style>
+  <p class="eyebrow">Agent</p>
+  <h1>One agent run, step by step</h1>
+  <p class="lede">Follow one prompt from Enter to the goal: where the run is in the loop, what the model reads and writes, who runs each action, and what is added to the context for the next model call. A saved example written from the class Ames data, not a live run, so a real run will differ in the details. The Agent Playbook (coming) is built to replay the same kind of run many times per rung, so you can see how often this path is taken.</p>
+  <div class="task"><p class="label">The prompt</p><p id="promptText"></p></div>
+  <div class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" role="tab" id="tab-run" aria-selected="true" aria-controls="view-run" type="button">1 · Step through</button>
+    <button class="tab" role="tab" id="tab-sum" aria-selected="false" aria-controls="view-sum" type="button">2 · The whole run</button>
+  </div>
+
+<style>
+.controls{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:0 0 8px;scroll-margin-top:6px}
+.toggle{display:inline-flex;gap:8px;align-items:center;font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;font-weight:600;font-size:20px;cursor:pointer;min-height:44px}
+.toggle input{width:22px;height:22px;accent-color:var(--accent)}
+.rail{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px}
+.rail button{width:100%;min-height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;border:2px solid var(--rule);border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;padding:2px 0;font-family:var(--cond);font-weight:600;line-height:1.05}
+.rail .n{font-size:22px}
+.rail .k{font-size:15px;text-transform:uppercase;letter-spacing:.06em}
+.rail button:hover{background:var(--tint1)}
+.rail button.done{color:var(--ink);border-color:var(--ink)}
+.rail button.future{opacity:.5}
+.rail button[aria-current="step"]{background:var(--accent);border-color:var(--accent);color:var(--paper);opacity:1}
+.rail button.stopq .k{text-decoration:underline;text-underline-offset:3px}
+.loopfig{margin:0 0 12px;border:2px solid var(--ink);border-radius:10px;padding:6px 10px 2px}
+.loopfig .cap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px}
+.loopfig .cap p{margin:0}
+#loop{display:block;width:100%;height:146px}
+#loop text{font-family:var(--cond);font-weight:600}
+@media (max-width:900px){.rail{grid-template-columns:repeat(7,minmax(0,1fr))}}
+@media (max-width:600px){.rail .k{display:none}.rail button[aria-current="step"] .k{display:none}}
+.rail button{overflow:hidden}
+</style>
+<section id="view-run" role="tabpanel" aria-labelledby="tab-run">
+  <div class="controls" id="ctrls">
+    <button class="btn" id="back" type="button">Back</button>
+    <button class="btn primary" id="next" type="button">Next</button>
+    <button class="btn" id="reveal" type="button">Reveal</button>
+    <label class="toggle"><input type="checkbox" id="predict" checked> Pause for predictions</label>
+    <button class="btn" id="view" type="button" aria-pressed="false">Exact view (V)</button>
+    <button class="btn" id="reset" type="button">Restart</button>
+  </div>
+  <ol class="rail" id="rail" aria-label="Steps in the run"></ol>
+  <figure class="loopfig" id="loopfig" aria-label="Where this step is in the agent loop">
+    <div class="cap"><p class="label">Where we are in the loop</p><p class="label" id="loopNote"></p></div>
+    <svg id="loop" role="img" aria-labelledby="loopDesc"><desc id="loopDesc">The agent loop: you, harness, model, tool call, permission gate, tool runs, result, which goes back to the harness and the model. With no tool call, a before-stop hook runs, then the run stops.</desc></svg>
+  </figure>
+
+<style>
+.run{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);grid-template-areas:"panel stack";gap:28px;align-items:start}
+.panel{grid-area:panel;border-top:4px solid var(--accent);padding-top:8px}
+.panel h2{font-family:var(--slab);font-weight:700;font-size:34px;line-height:1.15;margin:0 0 6px}
+.chip{display:inline-block;font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;font-weight:600;font-size:17px;border:2px solid var(--ink);border-radius:6px;padding:0 8px;margin-right:10px;vertical-align:.25em;color:var(--ink)}
+.chip.act{background:var(--ink);color:var(--paper)}
+.chip.stop{background:var(--accent);border-color:var(--accent);color:var(--paper)}
+.who{font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;font-weight:600;font-size:20px;color:var(--accent);margin:0 0 6px}
+.body{font-size:22px;line-height:1.38;margin:0 0 10px}
+.kv{display:grid;grid-template-columns:10em minmax(0,1fr);gap:4px 14px;margin:0 0 12px;padding:8px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.kv dt{font-family:var(--cond);text-transform:uppercase;letter-spacing:.08em;font-weight:600;font-size:18px;color:var(--muted);padding-top:3px}
+.kv dd{margin:0}
+.flow{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:10px}
+.card{border:2px solid var(--ink);border-left-width:12px;border-radius:8px;padding:6px 14px 8px}
+.card.out{border-style:dashed;border-left-style:solid;border-left-color:var(--rule)}
+.card .head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin:0 0 4px}
+.card .head span{font-family:var(--cond);text-transform:uppercase;letter-spacing:.08em;font-weight:600;font-size:18px}
+.card .head .plus{color:var(--muted)}
+.card p{margin:0}
+.card pre,.ev pre{font-family:var(--mono);font-size:18px;line-height:1.35;background:var(--tint1);border-radius:6px;padding:6px 10px;margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}
+.card .rs{font-style:italic}
+.note{border:2px solid var(--accent);border-radius:10px;padding:6px 16px;margin:0 0 10px}
+.note p{margin:0}
+.note p+p{margin-top:4px}
+.ev{border:3px solid var(--ink);border-radius:10px;padding:8px 14px;margin:0 0 12px;background:var(--paper)}
+.ev h3{font-family:var(--slab);font-size:26px;margin:0 0 2px}
+.ev .g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.ev .g>div:first-child{grid-row:span 2}
+.ev .g>div{min-width:0}
+.ev details{margin-top:8px}
+.ev summary{cursor:pointer;font-family:var(--cond);text-transform:uppercase;letter-spacing:.08em;font-weight:600;font-size:18px;min-height:36px}
+.ev .blk{border-left:8px solid var(--rule);padding-left:8px;margin-top:6px}
+.fig{margin:0 0 10px;max-width:620px}
+.fig svg{display:block;width:100%;height:auto}
+.fig figcaption{font-size:20px;color:var(--muted);margin-top:4px}
+@media (max-width:1100px){.ev .g{grid-template-columns:1fr}.ev .g>div:first-child{grid-row:auto}}
+@media (max-width:900px){.run{grid-template-columns:1fr;grid-template-areas:"stack" "panel"}.kv{grid-template-columns:1fr}.kv dt{padding-top:6px}}
+</style>
+<style>
+.stack{grid-area:stack;border:2px solid var(--ink);border-radius:10px;padding:8px 12px 10px}
+.stack h2{font-family:var(--slab);font-size:24px;line-height:1.15;margin:0 0 2px}
+.stack .tot{font-family:var(--cond);font-weight:600;font-size:22px;margin:0}
+.stack .tot b{color:var(--accent)}
+.colwrap{position:relative;display:grid;grid-template-columns:22px minmax(0,56fr) minmax(0,44fr);gap:0 8px;margin:8px 0 6px}
+.col{position:relative;height:420px;border:2px dashed var(--rule);border-radius:6px}
+.blk-s{position:absolute;left:0;right:0;border-bottom:1px solid var(--paper);overflow:hidden;padding:0 6px;font-family:var(--cond);font-weight:600;font-size:16px;line-height:1.2;display:flex;align-items:center;white-space:nowrap}
+.blk-s.new{outline:3px solid var(--accent);outline-offset:-3px;z-index:1}
+.brk{position:relative}
+.brk i{position:absolute;left:8px;width:6px;background:var(--accent);border-radius:3px}
+.callouts{position:relative}
+.callouts p{position:absolute;left:0;right:0;margin:0;font-family:var(--cond);font-weight:600;font-size:17px;line-height:1.1;color:var(--ink)}
+.callouts p.r{color:var(--accent)}
+.legend{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr;gap:2px}
+.legend li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:18px;line-height:1.25}
+.legend .sw{width:18px;height:18px;border-radius:3px;border:1px solid var(--rule)}
+.legend .num{font-family:var(--cond);font-weight:600;color:var(--muted);text-align:right}
+@media (max-width:900px){.col{height:300px}}
+</style>
+  <div class="run">
+    <section class="panel" id="panel" aria-live="polite"></section>
+    <aside class="stack" aria-labelledby="stackTitle">
+      <h2 id="stackTitle">The context, block by block</h2>
+      <p class="tot" id="stackTot"></p>
+      <div class="colwrap">
+        <div class="brk" id="brk" aria-hidden="true"></div>
+        <div class="col" id="col" role="img" aria-label="Blocks in the context"></div>
+        <div class="callouts" id="callouts" aria-hidden="true"></div>
+      </div>
+      <p class="small" id="stackNote" style="margin:0 0 6px;font-size:17px"></p>
+      <ul class="legend" id="legend" aria-label="Characters in the context by source"></ul>
+    </aside>
+  </div>
+</section>
+
+<style>
+.sum h2{font-family:var(--slab);font-size:32px;margin:6px 0 4px}
+.sum h3{font-family:var(--slab);font-size:26px;margin:16px 0 4px}
+.bars{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:6px;align-items:end;height:300px;border-bottom:2px solid var(--ink);margin:8px 0 4px}
+.bars .c{display:flex;flex-direction:column-reverse;height:100%;position:relative}
+.bars .c span{display:block;width:100%}
+.bars .c b{position:absolute;left:0;right:0;text-align:center;font-family:var(--cond);font-weight:600;font-size:16px;color:var(--muted)}
+.bars .c.call{outline:none}
+.xax{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:6px;font-family:var(--cond);font-weight:600;text-align:center;font-size:17px;line-height:1.1}
+.xax .m{color:var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:19px;line-height:1.3}
+th,td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid var(--rule)}
+th{font-family:var(--cond);text-transform:uppercase;letter-spacing:.08em;font-weight:600;font-size:17px;color:var(--muted);border-bottom:2px solid var(--ink)}
+td.num,th.num{text-align:right;white-space:nowrap}
+.dot{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid var(--rule)}
+.goal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.goal ul{margin:0;padding-left:0;list-style:none}
+.goal li{margin:0 0 6px;display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:8px}
+.goal li b{font-family:var(--cond);text-transform:uppercase;letter-spacing:.08em;font-size:18px}
+.goal li b.y{color:var(--ink)}.goal li b.n{color:var(--accent)}
+@media (max-width:900px){.goal{grid-template-columns:1fr}.bars{height:220px;gap:3px}.xax{gap:3px;font-size:14px}.bars .c b{display:none}}
+@media (max-width:600px){table{font-size:16px}.stk thead{display:none}.stk tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stk td{display:flow-root;border:0;padding:2px 0;padding-inline-start:7em;text-align:start}.stk td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;font-family:var(--cond);font-weight:600;text-transform:uppercase;font-size:14px;color:var(--muted)}}
+</style>
+<section id="view-sum" class="sum" role="tabpanel" aria-labelledby="tab-sum" hidden>
+  <h2>The whole run: 14 steps, 6 model calls</h2>
+  <p class="body" id="sumLede"></p>
+  <h3>How the context grew</h3>
+  <p class="small" style="margin:0">Each column is the context after that step, coloured by source. Steps marked with a call number are where the harness called the model; that call read everything in the column before it.</p>
+  <div class="bars" id="bars" role="img" aria-label="Stacked columns of context size after each step"></div>
+  <div class="xax" id="xax" aria-hidden="true"></div>
+  <ul class="legend" id="legend2" style="grid-template-columns:repeat(auto-fit,minmax(17em,1fr));gap:4px 32px;margin-top:8px" aria-label="Sources"></ul>
+  <h3>Step by step</h3>
+  <div style="overflow-x:auto"><table class="stk" id="sumTable"><thead><tr><th>Step</th><th>Stage</th><th>Model call</th><th>Added to the context</th><th class="num">Added</th><th class="num">Context after</th></tr></thead><tbody></tbody></table></div>
+  <h3>Was the goal met? Checked in this page against the report text</h3>
+  <div class="goal">
+    <div><p class="label">The stop rule and the prompt</p><ul id="goalList"></ul></div>
+    <div class="note"><p class="label">Your turn: judge it</p><p id="judge2"></p></div>
+  </div>
+</section>
+
+<style>
+.foot{margin:24px 0 0;border-top:2px solid var(--ink);padding-top:8px}
+.foot p{margin:0 0 6px}
+@media (min-width:1600px){main{max-width:1640px;padding-top:20px}body{font-size:24px}.label,.small,.eyebrow{font-size:22px}.btn,.toggle,.who{font-size:22px}.chip{font-size:20px}.lede{font-size:23px}h1{font-size:48px}.task p{font-size:23px}.body{font-size:26px}.panel h2{font-size:38px}.kv dt,.card .head span,.ev summary{font-size:21px}.card pre,.ev pre{font-size:21px}.rail .n{font-size:26px}.rail .k{font-size:18px}.legend li{font-size:21px}.stack h2{font-size:28px}.stack .tot{font-size:26px}.blk-s{font-size:19px}.callouts p{font-size:20px}#loop{height:200px}.col{height:520px}table{font-size:22px}th{font-size:20px}.xax{font-size:20px}.bars{height:360px}.bars .c b{font-size:19px}.fig{max-width:760px}.fig figcaption{font-size:22px}}
+@media (max-width:600px){main{padding:12px 14px 24px}h1{font-size:34px}.panel h2{font-size:28px}.btn{font-size:18px;padding:6px 12px}.tab{font-size:18px;padding:6px 12px}}
+</style>
+  <div class="foot">
+    <p class="small">Next: Right arrow, Page Down or Space. Back: Left arrow or Page Up. <kbd>V</kbd> the model's exact view. <kbd>1</kbd> <kbd>2</kbd> switch views. <kbd>T</kbd> switches light and dark.</p>
+    <p class="small">Saved example written from the class Ames data, not a live run. The model's reasoning and replies are written for this example: they show the kind of text a model writes before it acts, not any real model's hidden reasoning. The tool outputs (2,930 homes, slopes 111.694 and 116.225, R-squared 0.500 and 0.518, the five homes over 4,000 sq ft) match the class data. Character counts are computed live in this page from the text of each block; tokens are estimated at about 4 characters each. The goal check on tab 2 runs live in this page on the report text. Simplified: a real harness adds its own, longer system prompt and its own message format, and may drop or summarise earlier reasoning in later requests; this example keeps it.</p>
+    <p class="small">Elias Castro Hernandez · ehcastroh.me</p>
+  </div>
+</main>
+<div id="figstore" hidden>
+<figure class="fig" id="fig">
+<svg viewBox="0 -30 1664 670" role="img" aria-label="Scatter of sale price against living area for 2,930 Ames homes. Five homes are over 4,000 square feet: three partial sales of new homes sold for 160,000 to 185,000 dollars, and two sold for 745,000 and 755,000 dollars. The fitted slope is 112 dollars per square foot with all homes and 116 without the five.">
+<g font-family="Barlow Condensed, Arial Narrow, Arial, sans-serif" font-weight="600">
+<path d="M140 20V540H1600" style="stroke:var(--ink)" stroke-width="2" fill="none"/>
+<path d="M140 540v10" style="stroke:var(--ink)" stroke-width="2"/><path d="M627 540v10" style="stroke:var(--ink)" stroke-width="2"/><path d="M1113 540v10" style="stroke:var(--ink)" stroke-width="2"/><path d="M1600 540v10" style="stroke:var(--ink)" stroke-width="2"/><path d="M130 540h10" style="stroke:var(--ink)" stroke-width="2"/><path d="M130 410h10" style="stroke:var(--ink)" stroke-width="2"/><path d="M130 280h10" style="stroke:var(--ink)" stroke-width="2"/><path d="M130 150h10" style="stroke:var(--ink)" stroke-width="2"/><path d="M130 20h10" style="stroke:var(--ink)" stroke-width="2"/>
+
+
+<path d="M543 400h0M358 472h0M463 428h0M653 381h0M536 417h0M530 413h0M466 401h0M451 416h0M533 386h0M579 417h0M543 426h0M429 420h0M496 423h0M466 429h0M505 402h0M938 190h0M566 433h0M592 284h0M350 448h0M644 404h0M589 416h0M425 430h0M547 400h0M384 443h0M402 443h0M397 448h0M355 458h0M350 465h0M465 420h0M380 478h0M406 471h0M406 483h0M400 457h0M494 443h0M343 462h0M494 445h0M708 295h0M555 341h0M612 283h0M516 351h0M515 397h0M553 361h0M583 372h0M514 401h0M715 142h0M470 394h0M796 215h0M688 332h0M566 332h0M473 407h0M536 426h0M462 410h0M419 436h0M449 415h0M474 420h0M617 399h0M562 420h0M488 423h0M635 395h0M772 323h0M742 309h0M559 371h0M778 329h0M692 352h0M587 396h0M928 274h0M528 396h0M436 407h0M516 400h0M521 369h0M614 374h0M497 364h0M647 389h0M544 422h0M653 407h0M365 447h0M589 417h0M363 475h0M323 459h0M564 414h0M407 441h0M521 429h0M386 496h0M603 467h0M421 444h0M358 450h0M359 461h0M393 454h0M393 457h0M504 430h0M608 416h0M712 304h0M681 355h0M502 371h0M549 416h0M432 439h0M432 442h0M432 443h0M441 441h0M500 396h0M523 425h0M508 425h0M485 439h0M403 444h0M485 366h0M590 375h0M332 439h0M438 406h0M500 455h0M503 390h0M585 398h0M747 382h0M532 407h0M600 402h0M557 412h0M476 412h0M540 429h0M440 448h0M463 447h0M438 456h0M434 437h0M507 424h0M572 451h0M420 423h0M396 451h0M560 485h0M402 448h0M739 412h0M519 428h0M349 464h0M458 490h0M399 457h0M510 441h0M449 454h0M414 424h0M693 440h0M677 423h0M599 416h0M530 452h0M500 401h0M418 452h0M554 432h0M460 446h0M431 444h0M429 448h0M448 431h0M433 469h0M524 436h0M465 470h0M399 452h0M377 460h0M380 463h0M397 469h0M380 472h0M341 470h0M404 446h0M368 456h0M495 477h0M397 446h0M453 435h0M865 383h0M438 454h0M443 440h0M477 432h0M359 452h0M412 436h0M426 444h0M479 415h0M587 439h0M589 488h0M417 477h0M368 469h0M390 465h0M468 447h0M531 470h0M322 488h0M336 463h0M460 456h0M444 463h0M537 456h0M443 475h0M342 532h0M315 471h0M521 442h0M542 450h0M692 384h0M689 490h0M441 443h0M472 458h0M697 460h0M498 449h0M532 456h0M643 404h0M326 483h0M415 453h0M431 457h0M494 454h0M485 449h0M393 459h0M514 450h0M400 469h0M556 449h0M617 443h0M520 436h0M462 461h0M339 468h0M406 504h0M581 449h0M725 381h0M548 428h0M438 470h0M479 475h0M364 478h0M598 479h0M549 465h0M388 479h0M586 452h0M570 451h0M393 455h0M479 461h0M362 459h0M398 440h0M357 450h0M469 437h0M350 451h0M474 436h0M490 434h0M477 437h0M690 327h0M501 364h0M324 485h0M400 457h0M511 371h0M622 390h0M532 459h0M343 486h0M401 446h0M418 456h0M513 457h0M425 457h0M435 419h0M507 340h0M456 466h0M366 485h0M561 424h0M489 364h0M578 398h0M614 387h0M382 444h0M552 381h0M434 406h0M438 411h0M437 418h0M924 332h0M492 450h0M396 439h0M375 437h0M552 416h0M549 410h0M390 442h0M479 435h0M358 457h0M353 457h0M621 333h0M530 363h0M585 386h0M651 384h0M544 394h0M346 447h0M346 447h0M546 389h0M501 402h0M484 419h0M296 485h0M381 439h0M545 475h0M431 446h0M413 498h0M407 459h0M412 470h0M374 482h0M413 449h0M502 467h0M365 488h0M511 446h0M455 472h0M541 457h0M350 502h0M551 457h0M348 458h0M785 436h0M545 475h0M735 430h0M659 373h0M670 400h0M709 367h0M603 322h0M542 408h0M392 420h0M430 434h0M578 352h0M421 458h0M271 487h0M409 468h0M414 496h0M427 473h0M394 504h0M372 507h0M541 380h0M606 374h0M453 416h0M520 409h0M392 430h0M638 430h0M551 436h0M468 397h0M435 423h0M491 427h0M619 365h0M601 400h0M604 408h0M631 294h0M448 430h0M488 427h0M584 450h0M467 432h0M406 486h0M370 462h0M411 485h0M406 491h0M293 491h0M406 483h0M406 484h0M353 456h0M429 437h0M343 443h0M732 437h0M450 452h0M500 435h0M579 355h0M577 390h0M355 459h0M489 438h0M798 316h0M531 417h0M696 364h0M536 417h0M565 295h0M499 430h0M754 296h0M544 359h0M500 384h0M562 384h0M476 425h0M558 420h0M538 416h0M522 424h0M498 420h0M509 422h0M430 432h0M528 424h0M500 427h0M424 428h0M623 394h0M491 423h0M471 418h0M684 214h0M638 298h0M512 371h0M611 420h0M713 371h0M526 422h0M483 486h0M530 400h0M639 440h0M547 410h0M790 378h0M498 418h0M555 420h0M754 359h0M530 438h0M473 441h0M595 412h0M598 383h0M611 369h0M596 397h0M581 387h0M534 402h0M412 431h0M430 437h0M468 433h0M656 437h0M576 452h0M384 443h0M390 439h0M427 457h0M396 447h0M350 490h0M350 462h0M350 459h0M350 477h0M350 456h0M380 468h0M472 459h0M457 467h0M380 477h0M380 463h0M457 462h0M373 447h0M517 445h0M494 443h0M397 460h0M462 444h0M494 450h0M517 444h0M491 443h0M494 450h0M343 456h0M357 475h0M413 443h0M558 321h0M815 240h0M904 225h0M724 179h0M542 329h0M529 373h0M637 375h0M795 281h0M671 322h0M632 277h0M632 278h0M699 246h0M791 144h0M827 161h0M562 306h0M574 348h0M753 274h0M558 374h0M564 322h0M557 361h0M513 345h0M580 329h0M681 312h0M587 358h0M536 355h0M568 365h0M505 388h0M722 289h0M737 251h0M724 352h0M531 374h0M470 402h0M458 413h0M458 420h0M470 402h0M460 390h0M746 181h0M675 291h0M598 332h0M494 378h0M557 354h0M462 375h0M482 428h0M536 428h0M494 420h0M503 431h0M501 427h0M520 427h0M518 427h0M522 426h0M518 415h0M506 422h0M437 423h0M419 436h0M488 417h0M692 410h0M474 430h0M537 417h0M485 420h0M528 413h0M502 415h0M467 424h0M460 405h0M689 387h0M628 373h0M640 381h0M474 431h0M578 424h0M508 416h0M488 439h0M703 381h0M548 422h0M641 401h0M488 431h0M715 321h0M820 278h0M794 327h0M736 319h0M776 322h0M710 368h0M642 335h0M784 371h0M642 371h0M683 369h0M736 279h0M590 379h0M497 381h0M553 361h0M543 373h0M524 353h0M554 361h0M488 381h0M620 376h0M746 236h0M591 376h0M527 404h0M436 405h0M489 394h0M460 391h0M481 391h0M512 378h0M570 299h0M492 385h0M628 338h0M577 364h0M615 376h0M517 383h0M587 368h0M544 351h0M650 369h0M437 420h0M518 388h0M542 404h0M436 437h0M418 441h0M422 447h0M581 415h0M508 408h0M432 420h0M411 437h0M411 448h0M411 441h0M493 394h0M656 397h0M589 373h0M489 417h0M561 429h0M436 462h0M464 446h0M515 420h0M481 435h0M598 436h0M345 487h0M331 491h0M378 468h0M378 452h0M350 448h0M350 461h0M388 459h0M362 456h0M418 455h0M350 499h0M362 460h0M630 361h0M567 387h0M871 358h0M438 433h0M438 427h0M560 396h0M446 413h0M498 428h0M508 423h0M493 439h0M563 428h0M552 333h0M438 403h0M563 383h0M748 423h0M534 442h0M519 440h0M491 420h0M502 419h0M649 410h0M643 406h0M479 435h0M782 373h0M560 411h0M465 434h0M436 467h0M697 390h0M465 431h0M549 401h0M545 392h0M350 456h0M522 447h0M365 464h0M642 430h0M461 428h0M467 435h0M358 448h0M350 463h0M350 457h0M471 449h0M560 425h0M572 468h0M509 431h0M459 441h0M454 446h0M421 440h0M661 425h0M492 437h0M393 459h0M523 427h0M374 461h0M312 486h0M433 468h0M506 443h0M551 426h0M540 431h0M396 456h0M546 449h0M411 444h0M525 459h0M494 418h0M479 437h0M521 374h0M623 407h0M661 414h0M479 468h0M563 472h0M418 442h0M500 438h0M463 426h0M380 443h0M537 450h0M436 439h0M432 462h0M476 441h0M432 446h0M476 426h0M456 441h0M594 452h0M398 455h0M461 460h0M411 458h0M385 465h0M472 433h0M333 467h0M391 445h0M434 473h0M553 478h0M512 441h0M432 456h0M377 454h0M333 475h0M543 452h0M469 443h0M393 466h0M333 469h0M402 459h0M718 447h0M551 438h0M286 502h0M474 472h0M346 471h0M316 489h0M759 416h0M476 440h0M393 434h0M781 410h0M371 447h0M409 452h0M458 441h0M500 438h0M418 466h0M449 454h0M393 480h0M416 456h0M393 482h0M603 450h0M393 457h0M466 450h0M318 463h0M428 450h0M419 454h0M496 453h0M504 452h0M579 446h0M369 446h0M394 457h0M358 469h0M438 465h0M439 468h0M475 456h0M613 473h0M415 497h0M458 456h0M496 456h0M519 442h0M717 470h0M554 479h0M617 459h0M478 452h0M492 473h0M368 480h0M463 456h0M478 480h0M350 488h0M289 511h0M376 515h0M356 481h0M333 475h0M493 467h0M507 483h0M452 468h0M660 471h0M782 367h0M628 436h0M453 463h0M564 431h0M339 502h0M501 447h0M389 485h0M595 459h0M500 463h0M510 445h0M315 517h0M334 511h0M523 395h0M488 443h0M517 407h0M542 451h0M372 461h0M462 457h0M426 452h0M468 464h0M484 454h0M418 480h0M360 463h0M457 475h0M514 448h0M523 454h0M335 501h0M353 472h0M382 465h0M525 442h0M401 458h0M659 401h0M631 431h0M570 439h0M584 439h0M613 423h0M682 472h0M658 499h0M610 443h0M434 473h0M487 460h0M594 477h0M545 452h0M357 494h0M481 465h0M311 482h0M432 424h0M432 424h0M420 436h0M360 500h0M473 473h0M411 499h0M496 426h0M413 450h0M550 428h0M396 466h0M359 456h0M392 443h0M349 452h0M349 451h0M406 450h0M572 433h0M417 444h0M644 433h0M301 498h0M575 435h0M498 447h0M439 452h0M350 486h0M594 416h0M562 449h0M477 461h0M551 457h0M401 461h0M450 501h0M539 440h0M304 467h0M405 459h0M346 485h0M395 449h0M558 455h0M446 472h0M507 470h0M398 435h0M466 438h0M659 334h0M674 363h0M572 402h0M597 384h0M632 384h0M631 455h0M514 463h0M438 440h0M682 444h0M514 463h0M514 463h0M685 447h0M439 444h0M508 466h0M818 365h0M818 365h0M818 365h0M549 330h0M558 347h0M537 348h0M559 324h0M497 384h0M570 402h0M587 363h0M578 385h0M530 397h0M454 410h0M445 396h0M440 414h0M505 386h0M486 428h0M540 361h0M568 388h0M657 420h0M393 441h0M381 447h0M569 390h0M544 402h0M496 405h0M407 446h0M381 450h0M573 411h0M505 407h0M488 415h0M571 410h0M544 413h0M523 392h0M588 390h0M488 418h0M491 408h0M503 409h0M393 459h0M361 449h0M362 452h0M393 442h0M350 451h0M449 447h0M350 453h0M358 460h0M327 453h0M327 454h0M532 378h0M671 374h0M575 386h0M596 370h0M664 337h0M560 411h0M595 403h0M508 397h0M506 408h0M585 358h0M485 404h0M635 397h0M558 416h0M435 424h0M537 402h0M346 446h0M346 449h0M530 349h0M560 416h0M505 416h0M499 427h0M480 430h0M414 470h0M502 431h0M339 475h0M608 411h0M487 436h0M420 457h0M414 459h0M553 332h0M401 445h0M310 463h0M353 485h0M473 462h0M512 476h0M350 475h0M370 487h0M548 462h0M520 473h0M374 467h0M431 468h0M456 461h0M530 464h0M449 436h0M510 436h0M247 501h0M502 449h0M890 412h0M442 472h0M622 452h0M440 444h0M531 451h0M416 439h0M605 425h0M499 446h0M439 451h0M646 388h0M521 407h0M504 425h0M458 436h0M450 439h0M375 434h0M467 439h0M743 407h0M411 446h0M521 427h0M520 415h0M511 437h0M420 437h0M604 394h0M391 465h0M439 451h0M439 461h0M439 459h0M622 405h0M715 335h0M549 396h0M467 444h0M668 460h0M430 489h0M511 485h0M279 491h0M541 390h0M337 503h0M639 377h0M663 384h0M556 384h0M617 400h0M365 438h0M453 428h0M562 458h0M436 428h0M528 441h0M467 451h0M635 296h0M534 335h0M552 394h0M635 274h0M539 334h0M497 409h0M484 426h0M684 407h0M500 401h0M455 397h0M630 430h0M587 335h0M621 264h0M385 449h0M571 465h0M433 435h0M438 433h0M380 481h0M353 456h0M293 484h0M482 436h0M293 488h0M467 477h0M406 483h0M334 454h0M405 455h0M410 432h0M343 467h0M355 443h0M471 447h0M453 456h0M521 413h0M537 428h0M484 425h0M655 386h0M654 406h0M530 418h0M498 433h0M530 413h0M539 415h0M538 428h0M477 424h0M492 426h0M528 354h0M549 379h0M465 423h0M451 423h0M530 422h0M537 421h0M543 418h0M601 414h0M556 420h0M439 417h0M465 417h0M748 309h0M749 329h0M598 288h0M499 465h0M556 323h0M502 454h0M649 400h0M551 393h0M486 426h0M447 422h0M642 387h0M574 397h0M839 363h0M435 435h0M414 426h0M637 420h0M458 445h0M831 350h0M511 423h0M491 436h0M618 407h0M427 438h0M709 341h0M576 454h0M396 442h0M368 467h0M350 460h0M350 468h0M465 422h0M380 473h0M380 475h0M380 475h0M380 471h0M380 484h0M380 482h0M457 467h0M400 449h0M494 447h0M397 443h0M357 468h0M610 283h0M707 263h0M647 290h0M800 250h0M525 334h0M556 298h0M740 269h0M614 291h0M809 286h0M819 241h0M707 294h0M648 378h0M707 335h0M741 140h0M789 272h0M638 355h0M523 355h0M785 266h0M795 300h0M594 321h0M554 301h0M473 415h0M509 362h0M550 367h0M578 299h0M467 388h0M467 397h0M536 439h0M536 440h0M470 405h0M494 413h0M523 397h0M506 416h0M448 436h0M443 418h0M509 424h0M528 415h0M424 416h0M494 426h0M559 418h0M623 402h0M470 399h0M576 419h0M600 393h0M503 420h0M484 426h0M705 394h0M542 419h0M675 355h0M780 335h0M675 378h0M669 351h0M628 312h0M657 358h0M749 352h0M654 312h0M728 318h0M675 353h0M658 364h0M624 344h0M524 387h0M610 401h0M523 389h0M524 384h0M506 368h0M520 381h0M487 392h0M593 373h0M596 346h0M495 379h0M474 402h0M474 377h0M487 422h0M570 393h0M625 378h0M616 378h0M646 319h0M545 406h0M544 374h0M436 390h0M560 405h0M403 448h0M553 418h0M545 415h0M426 445h0M411 437h0M411 439h0M539 428h0M423 430h0M532 422h0M549 434h0M549 414h0M543 417h0M548 416h0M563 426h0M455 424h0M556 418h0M533 415h0M432 440h0M379 457h0M362 446h0M350 452h0M357 465h0M350 462h0M362 448h0M488 415h0M539 449h0M793 352h0M818 298h0M478 413h0M444 428h0M443 424h0M432 433h0M479 445h0M479 445h0M505 423h0M517 428h0M539 345h0M459 355h0M485 352h0M519 342h0M556 326h0M445 436h0M482 430h0M575 395h0M526 430h0M531 410h0M722 316h0M453 380h0M441 399h0M558 329h0M440 434h0M856 442h0M547 352h0M581 407h0M549 427h0M487 421h0M563 442h0M446 446h0M534 400h0M535 449h0M776 384h0M496 448h0M362 444h0M365 452h0M560 446h0M560 447h0M543 452h0M546 430h0M801 345h0M596 420h0M537 428h0M383 424h0M621 426h0M387 476h0M361 469h0M372 452h0M414 439h0M487 423h0M423 426h0M416 449h0M406 446h0M448 423h0M468 430h0M411 449h0M396 445h0M445 448h0M408 448h0M412 441h0M315 493h0M317 506h0M402 463h0M360 483h0M504 448h0M445 463h0M465 448h0M544 432h0M392 467h0M583 409h0M471 434h0M418 449h0M514 427h0M488 433h0M624 392h0M407 452h0M418 459h0M452 449h0M426 451h0M490 420h0M447 434h0M522 432h0M431 450h0M479 432h0M403 452h0M409 454h0M355 465h0M420 451h0M371 456h0M576 423h0M372 450h0M328 468h0M569 475h0M436 463h0M584 445h0M351 482h0M422 466h0M519 449h0M304 484h0M489 450h0M455 471h0M558 429h0M394 450h0M459 419h0M445 438h0M403 444h0M643 383h0M361 465h0M353 479h0M395 476h0M507 457h0M446 437h0M390 458h0M449 439h0M461 450h0M379 467h0M342 471h0M451 457h0M578 456h0M526 442h0M341 469h0M577 449h0M532 431h0M412 451h0M416 447h0M326 493h0M514 438h0M462 460h0M471 468h0M819 374h0M304 498h0M494 449h0M528 463h0M647 410h0M543 463h0M563 461h0M390 462h0M489 439h0M359 489h0M403 478h0M332 465h0M413 444h0M505 449h0M239 510h0M366 467h0M359 470h0M526 498h0M990 348h0M536 449h0M485 440h0M493 454h0M467 476h0M387 466h0M712 456h0M641 456h0M515 456h0M475 435h0M605 434h0M501 457h0M714 461h0M410 464h0M815 329h0M404 504h0M747 420h0M379 468h0M577 455h0M355 477h0M406 465h0M418 450h0M546 470h0M368 488h0M563 441h0M331 469h0M434 459h0M454 471h0M547 433h0M371 463h0M422 462h0M504 438h0M467 472h0M386 467h0M436 465h0M358 489h0M416 460h0M337 487h0M523 434h0M629 442h0M603 460h0M572 456h0M471 457h0M267 495h0M453 457h0M590 405h0M583 420h0M558 434h0M506 446h0M344 456h0M623 436h0M545 435h0M532 457h0M327 479h0M514 452h0M619 448h0M458 462h0M393 457h0M441 457h0M482 482h0M341 459h0M432 488h0M325 485h0M467 486h0M497 452h0M396 459h0M435 453h0M449 452h0M526 453h0M470 457h0M402 444h0M393 456h0M407 438h0M360 469h0M381 446h0M358 456h0M392 441h0M401 462h0M414 441h0M446 469h0M417 478h0M385 488h0M439 443h0M374 446h0M429 420h0M477 433h0M445 387h0M530 449h0M304 470h0M559 446h0M468 441h0M360 446h0M454 428h0M632 415h0M511 381h0M472 383h0M545 374h0M470 425h0M403 458h0M406 439h0M714 384h0M509 371h0M547 420h0M653 387h0M507 436h0M350 475h0M449 453h0M473 463h0M468 470h0M423 459h0M407 489h0M410 478h0M707 370h0M825 371h0M536 393h0M675 394h0M636 391h0M470 425h0M533 378h0M694 231h0M570 283h0M650 392h0M508 394h0M540 413h0M551 410h0M381 439h0M407 446h0M381 446h0M485 393h0M571 400h0M542 405h0M576 415h0M560 418h0M500 416h0M504 396h0M576 390h0M584 387h0M575 395h0M368 455h0M380 443h0M426 437h0M390 444h0M402 447h0M519 434h0M365 468h0M350 457h0M330 459h0M577 390h0M634 386h0M594 387h0M666 390h0M591 390h0M634 395h0M691 353h0M614 362h0M575 345h0M697 374h0M570 394h0M706 384h0M539 421h0M569 405h0M604 404h0M346 451h0M346 446h0M503 404h0M587 420h0M514 401h0M556 404h0M492 419h0M489 404h0M525 419h0M440 423h0M521 398h0M471 415h0M494 417h0M346 443h0M346 448h0M346 443h0M346 446h0M334 485h0M675 445h0M406 460h0M446 444h0M391 433h0M414 452h0M382 470h0M427 451h0M543 432h0M412 444h0M480 436h0M415 426h0M1070 355h0M401 444h0M420 487h0M420 487h0M490 463h0M420 486h0M331 480h0M396 462h0M417 478h0M366 476h0M432 455h0M498 452h0M479 452h0M433 475h0M454 470h0M350 476h0M350 496h0M558 452h0M501 449h0M673 423h0M552 451h0M487 431h0M618 456h0M773 417h0M607 435h0M460 446h0M762 416h0M549 425h0M448 444h0M332 481h0M508 390h0M539 465h0M530 450h0M505 443h0M544 417h0M612 411h0M474 468h0M405 472h0M596 373h0M979 292h0M615 338h0M666 369h0M602 386h0M539 394h0M391 464h0M519 442h0M364 458h0M405 462h0M334 504h0M339 462h0M329 462h0M432 463h0M543 458h0M362 475h0M616 432h0M318 531h0M471 482h0M460 514h0M395 487h0M358 487h0M350 498h0M542 285h0M541 349h0M541 378h0M541 361h0M634 345h0M551 364h0M583 402h0M412 429h0M451 429h0M596 475h0M551 391h0M575 391h0M505 383h0M845 353h0M514 349h0M541 349h0M573 368h0M491 428h0M479 431h0M532 398h0M504 442h0M542 420h0M446 423h0M507 426h0M490 389h0M548 413h0M690 342h0M560 346h0M618 300h0M467 404h0M467 406h0M406 445h0M429 436h0M432 428h0M393 459h0M457 465h0M499 456h0M380 472h0M380 478h0M422 441h0M406 476h0M293 487h0M380 467h0M339 456h0M365 462h0M339 455h0M339 450h0M346 453h0M566 436h0M356 451h0M619 428h0M587 473h0M526 431h0M451 431h0M681 381h0M679 366h0M562 394h0M523 431h0M498 425h0M529 430h0M477 435h0M542 377h0M552 436h0M557 423h0M518 424h0M445 426h0M699 407h0M429 436h0M498 436h0M501 433h0M540 431h0M414 440h0M405 430h0M649 405h0M427 422h0M461 402h0M608 295h0M758 313h0M709 155h0M487 439h0M532 332h0M485 285h0M684 253h0M637 244h0M490 421h0M452 427h0M595 424h0M500 426h0M545 402h0M610 415h0M619 416h0M634 413h0M391 444h0M426 442h0M560 412h0M469 415h0M534 441h0M437 430h0M501 426h0M564 426h0M611 411h0M462 427h0M597 424h0M410 450h0M379 447h0M500 420h0M486 439h0M362 454h0M371 462h0M352 460h0M349 468h0M362 457h0M350 462h0M327 454h0M465 439h0M465 425h0M406 466h0M436 467h0M436 466h0M457 471h0M472 460h0M373 457h0M517 439h0M397 447h0M380 456h0M582 309h0M585 335h0M552 333h0M552 330h0M562 333h0M656 315h0M656 270h0M786 220h0M760 320h0M638 248h0M669 358h0M761 229h0M620 283h0M783 293h0M538 378h0M621 254h0M811 268h0M697 215h0M664 371h0M742 334h0M651 332h0M666 328h0M578 298h0M859 318h0M741 310h0M720 312h0M718 355h0M582 357h0M533 380h0M559 389h0M585 378h0M471 413h0M457 407h0M457 410h0M471 405h0M518 404h0M518 404h0M473 408h0M524 358h0M520 360h0M595 333h0M462 396h0M482 410h0M504 422h0M514 426h0M501 424h0M495 431h0M504 428h0M565 411h0M463 408h0M494 423h0M457 425h0M466 422h0M484 438h0M506 432h0M494 425h0M446 427h0M446 428h0M481 414h0M527 393h0M448 419h0M512 372h0M412 417h0M474 426h0M617 400h0M511 406h0M559 421h0M479 432h0M614 403h0M551 422h0M625 397h0M541 426h0M488 430h0M461 435h0M551 418h0M540 420h0M761 290h0M696 379h0M781 237h0M889 274h0M768 330h0M720 376h0M630 365h0M724 335h0M753 352h0M756 352h0M925 260h0M676 369h0M758 326h0M473 401h0M515 371h0M604 332h0M496 356h0M513 400h0M618 268h0M538 374h0M577 444h0M512 387h0M560 337h0M551 379h0M526 392h0M514 371h0M504 394h0M506 378h0M552 340h0M621 378h0M585 396h0M466 404h0M465 403h0M576 374h0M526 402h0M617 364h0M775 343h0M597 338h0M543 378h0M569 392h0M525 370h0M550 376h0M734 368h0M740 319h0M408 445h0M418 444h0M406 443h0M502 422h0M559 409h0M583 415h0M468 424h0M504 400h0M523 424h0M448 457h0M355 446h0M632 446h0M358 462h0M376 454h0M397 454h0M383 454h0M413 456h0M553 446h0M393 446h0M380 456h0M359 458h0M749 345h0M667 349h0M392 456h0M554 429h0M397 444h0M824 344h0M839 355h0M475 401h0M420 432h0M521 414h0M469 404h0M469 414h0M517 405h0M442 410h0M444 433h0M505 425h0M495 426h0M508 430h0M523 425h0M511 425h0M408 443h0M491 427h0M614 385h0M470 407h0M638 344h0M715 337h0M504 358h0M715 374h0M488 414h0M490 398h0M455 401h0M591 418h0M447 422h0M748 298h0M778 416h0M609 393h0M420 447h0M727 384h0M403 434h0M455 433h0M532 420h0M528 417h0M645 374h0M549 451h0M406 437h0M442 426h0M396 457h0M409 457h0M435 447h0M401 439h0M467 446h0M560 463h0M438 473h0M486 449h0M373 442h0M399 458h0M417 446h0M362 462h0M401 459h0M355 471h0M429 449h0M375 451h0M358 464h0M432 434h0M394 435h0M457 437h0M664 394h0M474 444h0M542 410h0M488 422h0M463 442h0M438 474h0M367 459h0M361 450h0M221 514h0M302 498h0M303 498h0M337 467h0M621 433h0M420 446h0M607 451h0M475 472h0M540 445h0M520 458h0M451 426h0M445 437h0M362 466h0M511 446h0M719 456h0M368 448h0M385 455h0M396 448h0M397 450h0M491 437h0M397 449h0M443 442h0M418 462h0M559 426h0M364 465h0M395 452h0M543 434h0M483 456h0M436 456h0M421 448h0M520 456h0M371 459h0M393 452h0M385 453h0M365 457h0M471 456h0M515 465h0M365 464h0M366 454h0M541 441h0M365 467h0M516 450h0M357 452h0M560 439h0M891 344h0M392 469h0M355 473h0M452 456h0M376 498h0M513 444h0M308 484h0M542 428h0M356 462h0M372 456h0M646 452h0M365 460h0M403 463h0M589 447h0M380 463h0M441 474h0M350 456h0M416 452h0M393 441h0M425 449h0M442 441h0M475 438h0M578 448h0M365 476h0M590 418h0M581 430h0M350 458h0M368 456h0M374 473h0M488 454h0M455 457h0M389 482h0M368 449h0M375 475h0M395 475h0M401 456h0M426 452h0M428 462h0M415 482h0M418 485h0M374 469h0M578 451h0M351 468h0M376 475h0M571 420h0M540 446h0M498 459h0M440 466h0M709 482h0M542 446h0M678 464h0M470 459h0M737 420h0M697 453h0M533 441h0M519 440h0M761 436h0M444 483h0M376 472h0M476 468h0M398 451h0M489 457h0M424 446h0M538 404h0M450 452h0M440 457h0M436 455h0M355 467h0M483 458h0M462 454h0M487 454h0M452 454h0M508 451h0M348 454h0M473 457h0M380 474h0M691 410h0M584 423h0M475 433h0M460 482h0M480 440h0M467 449h0M755 452h0M425 467h0M435 464h0M582 430h0M410 449h0M698 408h0M470 457h0M475 448h0M615 402h0M670 435h0M460 475h0M410 474h0M431 469h0M476 456h0M600 461h0M344 483h0M501 508h0M692 398h0M891 410h0M416 458h0M452 469h0M383 456h0M493 437h0M385 465h0M390 463h0M388 433h0M393 460h0M362 456h0M358 459h0M371 470h0M351 462h0M358 465h0M369 453h0M372 457h0M358 456h0M453 447h0M362 456h0M475 418h0M786 437h0M485 467h0M457 433h0M456 442h0M426 451h0M383 482h0M584 344h0M510 422h0M641 403h0M462 400h0M537 456h0M442 469h0M729 374h0M665 382h0M536 440h0M350 463h0M369 488h0M490 442h0M287 484h0M393 456h0M467 459h0M500 451h0M471 478h0M466 462h0M583 391h0M491 423h0M686 394h0M804 344h0M658 385h0M622 391h0M616 397h0M796 290h0M828 264h0M542 378h0M661 306h0M504 358h0M460 410h0M542 380h0M766 361h0M450 408h0M494 439h0M442 414h0M434 413h0M516 399h0M505 402h0M449 426h0M577 416h0M460 425h0M642 360h0M596 405h0M662 360h0M615 384h0M648 418h0M564 359h0M389 449h0M381 458h0M432 425h0M458 426h0M577 403h0M381 445h0M407 444h0M381 460h0M575 407h0M596 387h0M567 399h0M551 416h0M588 399h0M500 393h0M546 423h0M358 455h0M389 440h0M386 436h0M393 452h0M361 456h0M354 462h0M355 467h0M376 461h0M350 457h0M353 464h0M627 341h0M668 391h0M547 364h0M495 415h0M610 402h0M561 410h0M737 366h0M527 392h0M733 361h0M625 403h0M546 355h0M649 384h0M346 455h0M466 380h0M609 397h0M465 420h0M499 423h0M577 401h0M486 423h0M430 427h0M464 431h0M503 430h0M514 431h0M435 449h0M368 463h0M405 468h0M374 478h0M469 461h0M427 468h0M339 463h0M394 453h0M411 444h0M683 448h0M414 439h0M405 438h0M483 429h0M401 449h0M374 454h0M420 500h0M371 468h0M431 476h0M328 489h0M350 469h0M358 468h0M468 467h0M327 459h0M350 488h0M371 463h0M966 410h0M771 442h0M505 433h0M332 477h0M486 451h0M456 445h0M570 426h0M407 443h0M489 448h0M487 417h0M496 452h0M541 433h0M309 481h0M444 450h0M372 462h0M616 446h0M627 446h0M558 385h0M438 440h0M779 385h0M917 307h0M567 418h0M624 397h0M470 449h0M804 335h0M705 371h0M587 373h0M563 397h0M690 399h0M520 409h0M502 400h0M394 459h0M549 430h0M388 410h0M553 411h0M752 410h0M803 335h0M509 465h0M436 448h0M335 483h0M530 456h0M413 475h0M585 442h0M339 491h0M386 463h0M402 496h0M519 441h0M346 496h0M624 462h0M401 449h0M384 459h0M535 296h0M535 387h0M456 421h0M362 439h0M403 453h0M479 400h0M483 381h0M500 404h0M363 444h0M390 447h0M505 381h0M505 326h0M463 430h0M695 373h0M551 389h0M521 366h0M501 367h0M522 385h0M541 378h0M442 427h0M558 418h0M567 407h0M459 423h0M419 418h0M608 357h0M503 424h0M536 364h0M745 358h0M523 419h0M572 356h0M584 285h0M744 357h0M413 444h0M635 456h0M368 449h0M393 454h0M537 447h0M535 431h0M398 456h0M418 453h0M406 484h0M381 471h0M406 479h0M406 491h0M293 485h0M406 491h0M398 445h0M385 440h0M470 418h0M548 413h0M488 438h0M334 450h0M327 456h0M531 488h0M346 456h0M427 452h0M339 459h0M339 450h0M377 479h0M356 459h0M455 443h0M389 438h0M577 430h0M478 376h0M590 415h0M511 421h0M684 396h0M547 430h0M505 418h0M572 409h0M508 420h0M739 332h0M546 384h0M642 378h0M578 384h0M678 339h0M632 361h0M794 364h0M424 421h0M505 432h0M537 425h0M433 456h0M570 385h0M564 361h0M821 243h0M965 186h0M742 308h0M838 178h0M767 305h0M797 192h0M820 279h0M857 255h0M705 430h0M397 446h0M557 333h0M584 333h0M627 234h0M534 408h0M671 391h0M691 387h0M523 416h0M408 430h0M596 383h0M592 417h0M550 405h0M817 378h0M518 423h0M404 428h0M704 349h0M596 420h0M401 440h0M545 434h0M459 422h0M408 439h0M407 450h0M350 465h0M349 483h0M353 477h0M485 416h0M406 471h0M472 458h0M380 486h0M391 465h0M436 481h0M436 463h0M371 482h0M406 470h0M380 479h0M400 445h0M478 446h0M359 460h0M397 451h0M494 446h0M622 335h0M770 272h0M772 317h0M534 376h0M645 238h0M563 350h0M595 270h0M590 328h0M718 329h0M737 339h0M677 345h0M651 361h0M649 320h0M706 316h0M688 316h0M721 346h0M714 326h0M613 306h0M619 357h0M576 298h0M573 294h0M576 297h0M804 256h0M603 361h0M606 359h0M472 419h0M521 356h0M473 408h0M473 408h0M550 324h0M545 338h0M482 428h0M460 430h0M494 429h0M503 430h0M504 423h0M593 398h0M463 427h0M494 428h0M717 372h0M503 420h0M472 403h0M519 388h0M494 400h0M508 379h0M484 424h0M517 394h0M444 431h0M418 438h0M506 401h0M521 368h0M505 380h0M587 415h0M507 421h0M484 424h0M529 409h0M611 390h0M507 423h0M545 428h0M600 400h0M599 410h0M547 428h0M705 353h0M697 390h0M722 314h0M621 354h0M684 345h0M1023 134h0M835 277h0M608 358h0M691 372h0M803 312h0M992 160h0M747 331h0M755 352h0M821 335h0M618 376h0M546 321h0M650 265h0M544 352h0M533 389h0M506 411h0M451 411h0M782 276h0M502 389h0M612 367h0M518 419h0M558 409h0M523 412h0M447 420h0M448 426h0M457 418h0M418 449h0M481 419h0M415 454h0M418 447h0M422 437h0M550 420h0M526 420h0M587 418h0M530 426h0M561 378h0M480 428h0M436 442h0M461 442h0M397 470h0M375 462h0M380 456h0M560 459h0M542 462h0M435 446h0M435 442h0M379 458h0M361 465h0M365 453h0M389 461h0M368 451h0M362 459h0M441 452h0M369 456h0M784 371h0M728 371h0M828 323h0M753 338h0M698 366h0M535 370h0M418 425h0M443 412h0M432 442h0M438 444h0M438 443h0M432 446h0M511 432h0M493 420h0M476 433h0M403 450h0M552 410h0M522 396h0M504 364h0M434 433h0M441 401h0M392 418h0M438 416h0M438 430h0M588 290h0M430 445h0M607 430h0M665 369h0M485 423h0M786 378h0M576 433h0M465 433h0M423 449h0M378 452h0M396 448h0M571 439h0M377 438h0M396 450h0M359 449h0M396 459h0M418 437h0M432 445h0M625 416h0M396 451h0M350 456h0M557 446h0M521 419h0M444 436h0M502 431h0M490 438h0M406 449h0M396 442h0M444 442h0M339 456h0M385 451h0M394 451h0M439 461h0M351 484h0M322 488h0M445 457h0M489 435h0M535 445h0M436 452h0M660 450h0M524 454h0M560 451h0M368 461h0M525 463h0M443 428h0M441 476h0M665 393h0M414 463h0M897 387h0M385 452h0M430 454h0M418 447h0M472 454h0M477 446h0M465 435h0M473 444h0M406 448h0M414 441h0M441 453h0M369 452h0M396 439h0M475 449h0M385 449h0M523 439h0M419 457h0M385 453h0M397 459h0M355 448h0M636 431h0M477 437h0M782 423h0M459 457h0M459 467h0M313 475h0M343 464h0M401 469h0M314 496h0M315 484h0M415 462h0M528 439h0M568 488h0M435 472h0M727 436h0M497 430h0M462 436h0M404 436h0M419 433h0M562 437h0M434 444h0M362 465h0M431 436h0M350 462h0M339 456h0M571 421h0M498 438h0M736 360h0M529 405h0M510 444h0M430 452h0M393 469h0M393 469h0M393 453h0M393 487h0M393 483h0M393 479h0M519 463h0M420 448h0M420 445h0M468 439h0M383 453h0M394 462h0M350 472h0M389 459h0M630 430h0M463 470h0M546 452h0M543 468h0M485 438h0M539 424h0M487 449h0M384 472h0M338 468h0M615 468h0M391 470h0M345 468h0M566 459h0M350 472h0M412 465h0M475 477h0M374 452h0M521 450h0M260 500h0M428 462h0M423 458h0M344 498h0M609 451h0M572 483h0M570 434h0M652 439h0M490 489h0M551 446h0M473 466h0M569 438h0M432 459h0M1018 231h0M444 479h0M374 459h0M388 498h0M332 475h0M524 449h0M585 408h0M545 437h0M412 462h0M426 466h0M467 465h0M423 491h0M387 483h0M362 488h0M523 443h0M462 468h0M408 468h0M290 482h0M395 467h0M339 469h0M745 397h0M374 456h0M538 464h0M309 506h0M488 470h0M464 464h0M339 493h0M475 462h0M471 458h0M402 481h0M323 485h0M379 482h0M486 451h0M607 442h0M539 455h0M469 456h0M391 459h0M354 488h0M401 438h0M476 444h0M455 482h0M400 440h0M399 440h0M461 433h0M367 454h0M398 447h0M422 437h0M481 443h0M495 433h0M559 423h0M393 436h0M619 438h0M614 438h0M607 428h0M579 439h0M573 430h0M352 472h0M374 446h0M490 431h0M585 359h0M383 433h0M697 394h0M337 456h0M358 447h0M554 444h0M494 416h0M468 445h0M420 457h0M629 394h0M676 361h0M629 387h0M1034 270h0M520 422h0M502 452h0M397 451h0M591 451h0M532 443h0M419 460h0M414 480h0M494 481h0M456 423h0M763 404h0M605 400h0M490 394h0M596 391h0M434 421h0M437 414h0M455 414h0M533 396h0M505 407h0M617 384h0M589 388h0M562 371h0M527 348h0M580 404h0M533 394h0M528 422h0M606 397h0M525 416h0M380 423h0M513 358h0M478 437h0M362 444h0M408 446h0M505 418h0M487 415h0M381 439h0M511 387h0M504 399h0M526 401h0M566 413h0M573 399h0M593 410h0M572 415h0M515 407h0M372 454h0M478 438h0M452 427h0M376 456h0M350 456h0M358 443h0M350 462h0M461 451h0M624 374h0M569 396h0M567 401h0M470 397h0M575 361h0M605 412h0M542 390h0M679 365h0M639 403h0M612 392h0M625 386h0M650 362h0M587 399h0M346 454h0M346 439h0M607 388h0M478 405h0M614 413h0M554 410h0M563 408h0M532 413h0M518 402h0M559 412h0M465 411h0M505 427h0M494 433h0M459 433h0M489 476h0M497 443h0M437 474h0M386 457h0M378 457h0M426 462h0M560 412h0M362 464h0M703 391h0M401 446h0M401 449h0M401 447h0M556 453h0M556 456h0M556 456h0M556 451h0M556 456h0M368 476h0M466 480h0M546 470h0M428 487h0M437 472h0M350 465h0M501 459h0M444 465h0M484 486h0M683 463h0M261 517h0M450 461h0M609 436h0M528 449h0M517 451h0M466 457h0M500 436h0M574 450h0M507 443h0M510 474h0M538 431h0M578 410h0M496 455h0M453 467h0M558 449h0M517 413h0M509 390h0M558 414h0M427 451h0M641 378h0M547 398h0M711 385h0M532 410h0M578 404h0M581 390h0M541 399h0M703 373h0M465 438h0M589 395h0M377 474h0M453 445h0M304 493h0M296 485h0M371 471h0M539 450h0M465 470h0M317 506h0M257 517h0M480 465h0M368 489h0M573 296h0M541 345h0M535 382h0M545 446h0M503 404h0M384 452h0M434 444h0M617 429h0M753 322h0M455 390h0M542 377h0M555 392h0M417 426h0M466 423h0M752 378h0M481 409h0M578 337h0M617 332h0M633 300h0M587 306h0M529 487h0M473 400h0M436 433h0M465 440h0M417 485h0M457 472h0M499 457h0M753 442h0M353 458h0M542 445h0M293 493h0M406 488h0M471 449h0M293 480h0M406 483h0M406 488h0M406 481h0M406 494h0M560 442h0M560 418h0M414 436h0M438 455h0M384 447h0M359 455h0M376 454h0M478 430h0M627 418h0" style="stroke:var(--rule)" stroke-width="6" stroke-linecap="round" fill="none"/>
+<path d="M140 531.4L1600 95.8" style="stroke:var(--ink)" stroke-width="3" fill="none"/>
+<path d="M140 535.6L1113.3 233.4" style="stroke:var(--muted)" stroke-width="3" stroke-dasharray="12 8" fill="none"/>
+<circle cx="1512.9" cy="436" r="12" style="fill:var(--accent)"/><circle cx="1379.8" cy="420.5" r="12" style="fill:var(--accent)"/><circle cx="1277.8" cy="419.9" r="12" style="fill:var(--accent)"/>
+<circle cx="1229.2" cy="55.8" r="12" style="fill:var(--ink)"/><circle cx="1190.2" cy="49.2" r="12" style="fill:var(--ink)"/>
+
+
+
+
+</g>
+</svg>
+<figcaption>All 2,930 homes, price against living area. Orange: three partial sales at $160K to $185K. Black: two sales at $745K and $755K. Solid line: all homes, $112 per sq ft. Dashed: without the five, $116.</figcaption>
+</figure>
+</div>
+
+<script>
+{
+/* ---------- the text of every block (sizes are computed from these strings) ---------- */
+var PROMPT = "Audit the regression of price on area in data/ames.csv. Write a report a manager can act on.";
+var SYSTEM = "You are a coding agent working in the user's project folder. You act only by calling the tools listed. Follow the project rules in AGENTS.md. You may write your reasoning before you act. When the task is done, reply with a short summary and no tool call.";
+var TOOLS = [
+  { name: "run_code", description: "Run a shell command in the project folder (R, Quarto, file writes). Returns the printed output.", input: { command: "string" } },
+  { name: "skill", description: "Load a saved skill by name. Its full steps are added to the context.", input: { name: "string" } },
+  { name: "agent", description: "Hand a job to another agent with its own instructions. Returns its final message.", input: { job: "string" } }
+];
+var TOOLS_TXT = JSON.stringify(TOOLS, null, 1);
+var SKILLS = "Skills you can load (descriptions only):\n- quarto-slides: Use when turning a finished report into a short Quarto slide deck.";
+var AGENTS = "# AGENTS.md\nGoal: audit regressions on data/ames.csv. Write reports a manager can act on.\nFolders: data/ is read-only. Write only to reports/ and log.md.\nTools: R and Quarto.\nRules:\n- Name unusual rows. Never drop them silently.\n- Every number comes from code you can rerun.\n- Say how many homes each number is based on, and show the filter.\nStop: when reports/fit-report.md exists and every number in it reruns.";
+var FIT_R = 'd <- read.csv("data/ames.csv")\nbig <- d$area > 4000\nf_all <- lm(price ~ area, data = d)\nf_rest <- lm(price ~ area, data = d[!big, ])\nshow <- function(label, f) cat(sprintf("%s: n = %d, slope = %.3f, R-squared = %.3f\\n",\n  label, nobs(f), coef(f)[["area"]], summary(f)$r.squared))\nshow("all homes", f_all)\nshow("filter area <= 4000", f_rest)';
+var FIT_OUT = "all homes: n = 2930, slope = 111.694, R-squared = 0.500\nfilter area <= 4000: n = 2925, slope = 116.225, R-squared = 0.518";
+var REPORT = "# Audit: sale price on living area, Ames (data/ames.csv)\nUse about $112 per sq ft as a rough guide across the town, not as the price of any one home.\n\nFit 1, all homes (n = 2,930): slope $111.69 per sq ft, R-squared 0.500.\nFit 2, filter area <= 4000 (n = 2,925): slope $116.23 per sq ft, R-squared 0.518.\n\nUnusual rows, named and kept in Fit 1: five homes over 4,000 sq ft. Three are partial sales at $160,000, $183,850 and $184,750. Two sold for $745,000 and $755,000. Leaving them out moves the slope by about $4.50 per sq ft.\n\nLimits: no homes were held out, so prediction error is unknown. The slope describes this sample; it is not the effect of adding space to a home.\nRerun: Rscript reports/fit.R";
+function call(cmd){ return JSON.stringify({ tool: "run_code", arguments: { command: cmd } }, null, 1); }
+var HOOK_CMD = "grep -q 'n = 2,930' reports/fit-report.md && grep -q 'filter' reports/fit-report.md && echo ok";
+
+var SRC = {
+  you:     { name: "You", v: "--s-you", fg: "var(--paper)" },
+  harness: { name: "Harness", v: "--s-harness", fg: "var(--ink)" },
+  reason:  { name: "Model text (reasoning, reply)", v: "--s-reason", fg: "var(--ink)" },
+  call:    { name: "Model tool call", v: "--s-call", fg: "var(--paper)" },
+  result:  { name: "Tool result", v: "--s-result", fg: "var(--paper)" },
+  hook:    { name: "Hook feedback", v: "--s-hook", fg: "var(--paper)" }
+};
+var SRC_ORDER = ["you", "harness", "reason", "call", "result", "hook"];
+
+/* item types in a step's flow: b = block added to context; x = acts outside the context */
+var STEPS = [
+  { kind: "start", title: "The harness wraps your prompt", who: "Harness", call: 0,
+    nodes: ["you", "harness"], focus: "harness", edges: ["you-harness", "harness-model"],
+    body: "You typed one sentence. Before the model sees it, the harness builds the first request around it: its own system prompt, the tool definitions, the skill descriptions and AGENTS.md. Your prompt is the smallest block.",
+    sees: "Nothing yet. The model has not been called.",
+    decides: "Nothing. The harness is a program; it follows fixed code.",
+    runs: "The harness assembles the request and sends it as model call 1.",
+    flow: [
+      { t: "b", src: "harness", name: "System prompt", text: SYSTEM, role: "From the harness" },
+      { t: "b", src: "harness", name: "Tool definitions", text: TOOLS_TXT, role: "From the harness: names, descriptions, inputs" },
+      { t: "b", src: "harness", name: "Skill descriptions", text: SKILLS, role: "From the harness: one line per skill; the body loads only if the model calls skill" },
+      { t: "b", src: "harness", name: "AGENTS.md", text: AGENTS, role: "Your rules, read from the repo every run" },
+      { t: "b", src: "you", name: "Your prompt", text: PROMPT, role: "From you" }
+    ] },
+  { kind: "think", title: "Reason: look before fitting", who: "Model call 1: it writes reasoning", call: 1,
+    nodes: ["harness", "model"], focus: "model", edges: ["harness-model"],
+    ask: "The agent has the rules, the tools and your prompt. What should it do before it fits anything?",
+    body: "The model reads the whole request and writes text before it acts. That text is model output like any other; here it is written for this example.",
+    sees: "The five blocks from step 1, about the size shown on the right.",
+    decides: "Look at the data first: a fit on data it has not seen cannot be audited.",
+    runs: "Nothing runs yet. The reasoning is part of the model's reply.",
+    flow: [ { t: "b", src: "reason", name: "Reasoning", text: "The goal is an audit report from data/ames.csv. I should look at the data before I fit anything: its size, and the range of area and price. Plan: look, fit, check, write, verify.", role: "Leaves the model as text" } ] },
+  { kind: "act", title: "Act: look at the data", who: "Model call 1: it emits a tool call", call: 1,
+    nodes: ["model", "call", "gate", "tool"], focus: "call", edges: ["model-call", "call-gate", "gate-tool"],
+    body: "The same reply ends with a tool call: a tool name plus arguments, as structured data. The model does not run anything. The harness reads the call, the gate checks it, and R runs inside the container.",
+    sees: "Same request as step 2; this is the end of the same reply.",
+    decides: "Use run_code with an R one-liner that prints the size and a summary of area and price.",
+    runs: "The harness: the permission gate checks the call, then R runs in the container.",
+    gate: "allowed",
+    flow: [
+      { t: "b", src: "call", name: "Tool call", text: call("Rscript -e 'd <- read.csv(\"data/ames.csv\"); print(dim(d)); print(summary(d[, c(\"area\", \"price\")]))'"), role: "Leaves the model as structured data" },
+      { t: "x", name: "Permission gate", text: "It only reads data/, which AGENTS.md allows. Allowed. No hook is set for this event in this example. The gate's decision is not added to the context." }
+    ] },
+  { kind: "observe", title: "Observe: what came back", who: "Tool result enters the context", call: 0,
+    nodes: ["tool", "result", "harness"], focus: "result", edges: ["tool-result", "result-harness", "harness-model"],
+    body: "Only the printed output comes back, as text. The harness adds it to the context and calls the model again with everything so far. The model keeps no memory between calls: the whole context is sent each time.",
+    sees: "Nothing during this step. Next, model call 2 reads all of it.",
+    decides: "Nothing. The harness adds the result and calls the model.",
+    runs: "R printed its output; the harness captured it.",
+    flow: [ { t: "b", src: "result", name: "Tool result", text: "[1] 2930   82\n  area:  min 334    median 1442    max 5642\n  price: min 12789  median 160000  max 755000", role: "Comes back from R. Trimmed and reformatted here" } ] },
+  { kind: "act", title: "Act: find the unusual homes", who: "Model call 2: reasoning, then a tool call", call: 2,
+    nodes: ["harness", "model", "call", "gate", "tool"], focus: "call", edges: ["harness-model", "model-call", "call-gate", "gate-tool"],
+    body: "Model call 2 reads the larger context, including the summary it just got back, and asks for the biggest homes.",
+    sees: "Everything above, and the newest block: max area 5,642 sq ft against a median of 1,442.",
+    decides: "List every home over 4,000 sq ft, with its price and sale condition.",
+    runs: "Gate checks the read of data/; R runs it.",
+    gate: "allowed",
+    flow: [
+      { t: "b", src: "reason", name: "Reasoning", text: "The largest area is 5,642 sq ft against a median of 1,442. Homes that large could pull the line. List every home over 4,000 sq ft.", role: "Leaves the model as text" },
+      { t: "b", src: "call", name: "Tool call", text: call("Rscript -e 'd <- read.csv(\"data/ames.csv\"); print(d[d$area > 4000, c(\"area\", \"price\", \"Sale.Condition\")])'"), role: "Leaves the model as structured data" },
+      { t: "x", name: "Permission gate", text: "A read of data/. Allowed." }
+    ] },
+  { kind: "observe", title: "Observe: five homes over 4,000 sq ft", who: "Tool result enters the context", call: 0,
+    nodes: ["tool", "result", "harness"], focus: "result", edges: ["tool-result", "result-harness", "harness-model"],
+    body: "Three of them sold for between 160,000 and 185,000 dollars. The scatter is drawn for you; the model never sees a picture. It sees only the five printed rows.",
+    sees: "Nothing during this step. Model call 3 will read these rows.",
+    decides: "Nothing. The harness adds the rows and calls the model.",
+    runs: "R printed five rows; the harness captured them.",
+    fig: true,
+    flow: [ { t: "b", src: "result", name: "Tool result", text: "  area  price Sale.Condition\n  5642 160000        Partial\n  4476 745000        Abnorml\n  4316 755000         Normal\n  5095 183850        Partial\n  4676 184750        Partial", role: "Comes back from R. Row numbers trimmed" } ] },
+  { kind: "think", title: "Reason: do not drop them quietly", who: "Model call 3: it writes reasoning", call: 3,
+    nodes: ["harness", "model"], focus: "model", edges: ["harness-model"],
+    ask: "Three huge homes sold cheaply, all partial sales. Should the agent drop them? Which line of AGENTS.md decides?",
+    body: "This is the decision the room predicts. The rule that decides it is in the context because the harness loaded AGENTS.md at step 1 and sends it again on every call.",
+    sees: "AGENTS.md, the tool list and the last tool output: the five rows. Open the exact view to read them as the model does.",
+    decides: "Keep the five, name them, and fit with and without them. Why: AGENTS.md says name unusual rows, never drop them silently.",
+    runs: "Nothing runs yet.",
+    flow: [ { t: "b", src: "reason", name: "Reasoning", text: "Three huge homes at low prices are partial sales. They could pull the line down. AGENTS.md says unusual rows are named, not removed silently. I will fit with them and without them, and report both.", role: "Leaves the model as text" } ] },
+  { kind: "act", title: "Act: fit both models", who: "Model call 3: it emits a tool call", call: 3,
+    nodes: ["model", "call", "gate", "tool"], focus: "call", edges: ["model-call", "call-gate", "gate-tool"],
+    body: "The model writes a script, reports/fit.R, and runs it with run_code. The script's code is in the context because the model wrote it inside the call. When it runs, only its printed output comes back. The model never estimates a slope in its head.",
+    sees: "Same request as step 7; this is the end of the same reply.",
+    decides: "Save the two fits as a script in reports/, so anyone can rerun them.",
+    runs: "Gate checks the write path; R runs the script in the container.",
+    gate: "allowed",
+    flow: [
+      { t: "b", src: "call", name: "Tool call", text: call("cat > reports/fit.R <<'EOF'\n" + FIT_R + "\nEOF\nRscript reports/fit.R"), role: "Leaves the model as structured data" },
+      { t: "x", name: "Permission gate", text: "Writes reports/fit.R, inside reports/: allowed. Reads data/: allowed." }
+    ] },
+  { kind: "observe", title: "Observe: the fits", who: "Tool result enters the context", call: 0,
+    nodes: ["tool", "result", "harness"], focus: "result", edges: ["tool-result", "result-harness", "harness-model"],
+    body: "Two lines of printed output. They are the only part of the script's run that enters the context.",
+    sees: "Nothing during this step. Model call 4 will read both fits.",
+    decides: "Nothing. The harness adds the output and calls the model.",
+    runs: "R ran reports/fit.R and printed two lines.",
+    flow: [ { t: "b", src: "result", name: "Tool result", text: FIT_OUT, role: "Comes back from the script" } ] },
+  { kind: "think", title: "Reason: how much do they matter?", who: "Model call 4: it writes reasoning", call: 4,
+    nodes: ["harness", "model"], focus: "model", edges: ["harness-model"],
+    body: "The model reads its own earlier reasoning, both fits and AGENTS.md, and plans the report.",
+    sees: "Both fits, with n for each, and the AGENTS.md rule on n and filters.",
+    decides: "The five homes matter a little, not a lot. Report both fits with n and the filter, name the homes, list the limits.",
+    runs: "Nothing runs yet.",
+    flow: [ { t: "b", src: "reason", name: "Reasoning", text: "The slope moves by about 4.5 dollars per square foot and R-squared by about 0.02. The five homes matter a little, not a lot. The report should say that, name the homes, show both fits with n and the filter, and list what I did not check: no held-out homes, and the slope is not a causal effect.", role: "Leaves the model as text" } ] },
+  { kind: "act", title: "Act: write the report", who: "Model call 4: tool call, gate, result", call: 4,
+    nodes: ["model", "call", "gate", "tool", "result"], focus: "gate", edges: ["model-call", "call-gate", "gate-tool", "tool-result"],
+    body: "The whole report travels inside the tool call, so it is now in the context too. The permission gate checks the paths before anything is written. A write into data/ would be refused, and the refusal would come back as the result.",
+    sees: "Same request as step 10; this is the end of the same reply.",
+    decides: "Write reports/fit-report.md and add one line to log.md.",
+    runs: "Gate checks both paths; the shell writes the files.",
+    gate: "allowed",
+    flow: [
+      { t: "b", src: "call", name: "Tool call", text: call("cat > reports/fit-report.md <<'EOF'\n" + REPORT + "\nEOF\necho 'wrote fit-report.md: fits with and without 5 homes over 4,000 sq ft' >> log.md"), role: "Leaves the model as structured data" },
+      { t: "x", name: "Permission gate", text: "reports/fit-report.md is allowed. log.md is allowed." },
+      { t: "b", src: "result", name: "Tool result", text: "(command finished, no output)", role: "Comes back from the shell" }
+    ] },
+  { kind: "check", title: "Check: every number reruns", who: "Model call 5: reasoning, tool call, result", call: 5,
+    nodes: ["harness", "model", "call", "gate", "tool", "result"], focus: "call", edges: ["harness-model", "model-call", "call-gate", "gate-tool", "tool-result"],
+    ask: "The report is written. Is the agent done? What must happen first?",
+    body: "Writing the report does not meet the stop rule. The rule asks for numbers that rerun, so the model reruns the script it saved.",
+    sees: "The report it wrote (inside its own tool call) and the stop rule in AGENTS.md.",
+    decides: "Not done yet: rerun reports/fit.R and compare each number with fit-report.md.",
+    runs: "Gate checks the run; R reruns the script.",
+    gate: "allowed",
+    flow: [
+      { t: "b", src: "reason", name: "Reasoning", text: "The report is written, but AGENTS.md says every number must rerun. Rerun the script and compare its output with fit-report.md.", role: "Leaves the model as text" },
+      { t: "b", src: "call", name: "Tool call", text: call("Rscript reports/fit.R"), role: "Leaves the model as structured data" },
+      { t: "x", name: "Permission gate", text: "Runs a script that only reads data/. Allowed." },
+      { t: "b", src: "result", name: "Tool result", text: FIT_OUT, role: "Comes back from the script" }
+    ] },
+  { kind: "think", title: "Reason: compare, then reply", who: "Model call 6: reasoning and a reply with no tool call", call: 6,
+    nodes: ["harness", "model"], focus: "model", edges: ["harness-model", "model-hook"],
+    body: "The model compares the rerun with the report, finds they match, and replies without a tool call. A reply with no tool call is how the model says it wants to stop.",
+    sees: "The rerun output next to the report text it wrote in step 11.",
+    decides: "The numbers match after rounding and the limits are listed, so the stop rule is met.",
+    runs: "Nothing. No tool call leaves the model.",
+    flow: [
+      { t: "b", src: "reason", name: "Reasoning", text: "The rerun prints 111.694 and 116.225, with R-squared 0.500 and 0.518. fit-report.md says $111.69, $116.23, 0.500 and 0.518: they match after rounding. The report lists its limits. The stop rule is met, so I reply without a tool call.", role: "Leaves the model as text" },
+      { t: "b", src: "reason", name: "Final reply", text: "Done. reports/fit-report.md is written. Both fits are reported (n = 2,930, and n = 2,925 with filter area <= 4000), and the five homes over 4,000 sq ft are named. A rerun of reports/fit.R matches every number. Limits listed: no held-out check, no causal claim.", role: "Leaves the model as text, with no tool call" }
+    ] },
+  { kind: "stop", title: "Stop: the rule is met", who: "Harness and hook", call: 0,
+    nodes: ["hook", "stop"], focus: "stop", edges: ["model-hook", "hook-stop"],
+    body: "With no tool call to run, the harness runs its before-stop hook: a fixed command, not the model. It checks that the report names n and the filter. It prints ok, so nothing is fed back and the loop ends. Had it failed, the harness would add the failure message as a new block and call the model again.",
+    sees: "Nothing. The model is not called again.",
+    decides: "Nothing. The hook is a fixed command; the harness acts on its exit code.",
+    runs: "The harness runs the hook, then hands the final reply to you.",
+    hook: true,
+    flow: [ { t: "x", name: "Before-stop hook", text: "" } ],
+    judge: "Judge it: the agent dropped all five homes together. What if you drop only the three partial sales, or only the two expensive homes? We will check it on the scatter plot later. In the Agent Playbook (coming), this is a trajectory grader: a code check over the run's steps, not a reading of the final report alone." }
+];
+
+/* ---------- the hook check runs here, on the report text ---------- */
+var HOOK_OK = REPORT.indexOf("n = 2,930") >= 0 && REPORT.indexOf("filter") >= 0;
+STEPS[13].flow[0].text = "Command, set in the harness's configuration:\n" + HOOK_CMD + "\nOutput: " + (HOOK_OK ? "ok" : "(nothing: check failed)") + "\nNot added to the context: the check passed, so there is nothing to feed back.";
+
+/* ---------- build the block list ---------- */
+var BLOCKS = [];
+STEPS.forEach(function(s, k){ s.first = BLOCKS.length; s.flow.forEach(function(f){ if (f.t === 'b'){ f.size = f.text.length; f.step = k; BLOCKS.push(f); } }); s.last = BLOCKS.length; });
+var FINAL = BLOCKS.reduce(function(a, b){ return a + b.size; }, 0);
+function sizeUpTo(n){ var t = 0; for (var j = 0; j < n; j++) t += BLOCKS[j].size; return t; }
+// first block index of each model call: the call reads everything before it
+var CALL_START = {};
+STEPS.forEach(function(s){ if (s.call && CALL_START[s.call] === undefined) CALL_START[s.call] = s.first; });
+function fmt(n){ return n.toLocaleString('en-US'); }
+function tok(n){ return Math.round(n / 4); }
+
+var i = 0, revealed = true, exact = false, tab = 'run';
+var $ = function(id){ return document.getElementById(id); };
+var panel = $('panel'), predict = $('predict'), figStore = $('figstore'), fig = $('fig');
+$('promptText').textContent = PROMPT;
+
+function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+var KIND = { start: "Start", think: "Reason", act: "Act", observe: "Observe", check: "Check", stop: "Stop" };
+function chip(kind){ return el('span', 'chip' + (kind === 'act' ? ' act' : kind === 'stop' ? ' stop' : ''), KIND[kind]); }
+function title(s){ var t = s.title.replace(/^[A-Za-z]+: /, ''); return t.charAt(0).toUpperCase() + t.slice(1); }
+function shown(){ return revealed ? STEPS[i].last : STEPS[i].first; } // blocks in context now
+
+/* ---------- rail ---------- */
+function buildRail(){
+  var r = $('rail'); r.textContent = '';
+  STEPS.forEach(function(s, k){
+    var li = el('li'), b = el('button');
+    b.type = 'button';
+    var cls = k < i ? 'done' : k > i ? 'future' : '';
+    if (s.ask) cls += ' stopq';
+    b.className = cls;
+    if (k === i) b.setAttribute('aria-current', 'step');
+    b.appendChild(el('span', 'n', String(k + 1)));
+    b.appendChild(el('span', 'k', (k === i && !revealed) ? 'Predict' : KIND[s.kind]));
+    b.setAttribute('aria-label', 'Step ' + (k + 1) + ': ' + (s.ask ? 'prediction stop, ' : '') + title(s));
+    b.title = 'Step ' + (k + 1) + ': ' + title(s);
+    b.addEventListener('click', function(){ i = k; revealed = true; go(); jump(); });
+    li.appendChild(b); r.appendChild(li);
+  });
+}
+
+/* ---------- loop strip (drawn at real pixel size) ---------- */
+var NODES = [
+  { id: "you", l: "You", s: "prompt", adds: ["you"] },
+  { id: "harness", l: "Harness", s: "builds request", adds: ["harness"] },
+  { id: "model", l: "Model", s: "reads all", adds: ["reason", "call"] },
+  { id: "call", l: "Tool call", s: "name + args" },
+  { id: "gate", l: "Gate", s: "permission" },
+  { id: "tool", l: "Tool runs", s: "in container" },
+  { id: "result", l: "Result", s: "printed text", adds: ["result"] },
+  { id: "hook", l: "Hook", s: "before stop", adds: ["hook"] },
+  { id: "stop", l: "Stop", s: "reply to you" }
+];
+var NS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs, parent){ var e = document.createElementNS(NS, tag); for (var a in attrs) e.setAttribute(a, attrs[a]); if (parent) parent.appendChild(e); return e; }
+function nodeSub(n, s){
+  if (n.id === 'model' && s.call) return 'call ' + s.call;
+  if (n.id === 'gate' && s.gate && revealed) return s.gate;
+  if (n.id === 'hook' && s.hook && revealed) return 'check: ' + (HOOK_OK ? 'ok' : 'failed');
+  return n.s;
+}
+function drawLoop(){
+  var svg = $('loop'), W = svg.clientWidth, s = STEPS[i];
+  var big = window.innerWidth >= 1600, wide = W >= 720;
+  while (svg.lastChild && svg.lastChild.nodeName !== 'desc') svg.removeChild(svg.lastChild);
+  var on = {}, edgeOn = {};
+  var nodes = revealed ? s.nodes : (s.call ? ['harness', 'model'] : s.nodes);
+  var focus = revealed ? s.focus : 'model';
+  var edges = revealed ? s.edges : ['harness-model'];
+  nodes.forEach(function(n){ on[n] = true; }); edges.forEach(function(e){ edgeOn[e] = true; });
+  var defs = sv('defs', {}, svg);
+  [['ah', 'var(--rule)'], ['ahOn', 'var(--accent)']].forEach(function(m){
+    var mk = sv('marker', { id: m[0], viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
+    sv('path', { d: 'M0 0L10 5L0 10z', style: 'fill:' + m[1] }, mk);
+  });
+  var fs = big ? 24 : 20, fsub = big ? 18 : 16, pos = {};
+  if (wide){
+    var gap = W > 1300 ? 26 : 18, n = NODES.length, nw = (W - gap * (n - 1)) / n, top = big ? 44 : 38, nh = big ? 84 : 70, H = top + nh + (big ? 46 : 38);
+    svg.style.height = H + 'px';
+    NODES.forEach(function(nd, k){ pos[nd.id] = { x: k * (nw + gap), y: top, w: nw, h: nh }; });
+    var line = function(a, b){ var p = pos[a], q = pos[b], y = p.y + p.h / 2; return 'M' + (p.x + p.w + 2) + ' ' + y + 'H' + (q.x - 3); };
+    var cx = function(id){ return pos[id].x + pos[id].w / 2; };
+    var paths = {
+      'you-harness': line('you', 'harness'), 'harness-model': line('harness', 'model'), 'model-call': line('model', 'call'),
+      'call-gate': line('call', 'gate'), 'gate-tool': line('gate', 'tool'), 'tool-result': line('tool', 'result'), 'hook-stop': line('hook', 'stop'),
+      'model-hook': 'M' + cx('model') + ' ' + (top - 2) + 'V' + (fs * 0.8) + 'H' + cx('hook') + 'V' + (top - 3),
+      'result-harness': 'M' + cx('result') + ' ' + (top + nh + 2) + 'V' + (H - 10) + 'H' + cx('harness') + 'V' + (top + nh + 3)
+    };
+    var labels = { 'model-hook': ['no tool call: it wants to stop', (cx('model') + cx('hook')) / 2, fs * 0.8], 'result-harness': ['result added to the context; the model is called again', (cx('result') + cx('harness')) / 2, H - 10] };
+  } else {
+    var rh = 36, g = 10, lm = 40, rm = 40, H2 = NODES.length * (rh + g);
+    svg.style.height = H2 + 'px'; fs = 19; fsub = 16;
+    NODES.forEach(function(nd, k){ pos[nd.id] = { x: lm, y: k * (rh + g) + 4, w: W - lm - rm, h: rh }; });
+    var vline = function(a, b){ var p = pos[a], q = pos[b], x = p.x + p.w / 2; return 'M' + x + ' ' + (p.y + p.h + 1) + 'V' + (q.y - 2); };
+    var cy = function(id){ return pos[id].y + pos[id].h / 2; };
+    var paths = {
+      'you-harness': vline('you', 'harness'), 'harness-model': vline('harness', 'model'), 'model-call': vline('model', 'call'),
+      'call-gate': vline('call', 'gate'), 'gate-tool': vline('gate', 'tool'), 'tool-result': vline('tool', 'result'), 'hook-stop': vline('hook', 'stop'),
+      'model-hook': 'M' + (lm - 2) + ' ' + cy('model') + 'H14V' + cy('hook') + 'H' + (lm - 3),
+      'result-harness': 'M' + (W - rm + 2) + ' ' + cy('result') + 'H' + (W - 14) + 'V' + cy('harness') + 'H' + (W - rm + 3)
+    };
+    var labels = {};
+  }
+  Object.keys(paths).forEach(function(k){
+    var a = edgeOn[k];
+    sv('path', { d: paths[k], fill: 'none', style: 'stroke:' + (a ? 'var(--accent)' : 'var(--rule)'), 'stroke-width': a ? 4 : 2, 'marker-end': 'url(#' + (a ? 'ahOn' : 'ah') + ')' }, svg);
+  });
+  Object.keys(labels).forEach(function(k){
+    var L = labels[k], a = edgeOn[k];
+    var t = sv('text', { x: L[1], y: L[2] + fsub * 0.35, 'text-anchor': 'middle', 'font-size': fsub, style: 'fill:' + (a ? 'var(--accent)' : 'var(--muted)') + ';paint-order:stroke;stroke:var(--paper);stroke-width:8px' }, svg);
+    t.textContent = L[0];
+  });
+  NODES.forEach(function(nd){
+    var p = pos[nd.id], isF = nd.id === focus, isOn = on[nd.id];
+    var g = sv('g', {}, svg);
+    sv('rect', { x: p.x, y: p.y, width: p.w, height: p.h, rx: 8, style: 'fill:' + (isF ? 'var(--accent)' : isOn ? 'var(--tint1)' : 'var(--paper)') + ';stroke:' + (isF || isOn ? 'var(--accent)' : 'var(--rule)'), 'stroke-width': isF || isOn ? 3 : 2 }, g);
+    var col = isF ? 'var(--paper)' : isOn ? 'var(--ink)' : 'var(--muted)';
+    var sub = nodeSub(nd, STEPS[i]);
+    if (wide){
+      var t1 = sv('text', { x: p.x + p.w / 2, y: p.y + fs + 6, 'text-anchor': 'middle', 'font-size': fs, style: 'fill:' + col }, g); t1.textContent = nd.l;
+      var t2 = sv('text', { x: p.x + p.w / 2, y: p.y + fs + fsub + 10, 'text-anchor': 'middle', 'font-size': fsub, style: 'fill:' + col }, g); t2.textContent = sub;
+      (nd.adds || []).forEach(function(src, j){ sv('rect', { x: p.x + 8 + j * 15, y: p.y + p.h - 16, width: 11, height: 11, rx: 2, style: 'fill:var(' + SRC[src].v + ');stroke:' + (isF ? 'var(--paper)' : 'var(--rule)') }, g); });
+    } else {
+      var t = sv('text', { x: p.x + 10, y: p.y + p.h / 2 + fs * 0.35, 'font-size': fs, style: 'fill:' + col }, g); t.textContent = nd.l + ' · ' + sub;
+      (nd.adds || []).forEach(function(src, j){ sv('rect', { x: p.x + p.w - 22 - j * 18, y: p.y + p.h / 2 - 6, width: 13, height: 13, rx: 2, style: 'fill:var(' + SRC[src].v + ');stroke:var(--rule)' }, g); });
+    }
+  });
+  var s2 = STEPS[i];
+  $('loopNote').textContent = s2.call ? 'Model call ' + s2.call + ' of 6 reads ' + fmt(sizeUpTo(CALL_START[s2.call])) + ' characters' : (i === 0 ? 'Squares: the source colour each stage adds' : (i === 13 ? 'No more model calls' : 'Harness and tools; no model call'));
+}
+
+/* ---------- context stack ---------- */
+function drawStack(){
+  var n = shown(), col = $('col'), co = $('callouts'), brk = $('brk');
+  col.textContent = ''; co.textContent = ''; brk.textContent = '';
+  var H = col.clientHeight - 4, sc = H / FINAL, y = 0, ly = 0, s = STEPS[i];
+  var newFrom = revealed ? s.first : n;
+  for (var j = 0; j < n; j++){
+    var b = BLOCKS[j], h = Math.max(b.size * sc, 3);
+    var d = el('div', 'blk-s' + (j >= newFrom ? ' new' : ''));
+    d.style.top = y + 'px'; d.style.height = h + 'px';
+    d.style.background = 'var(' + SRC[b.src].v + ')'; d.style.color = SRC[b.src].fg;
+    if (h >= 22) d.textContent = b.name;
+    col.appendChild(d);
+    if (j >= newFrom){
+      var c = el('p', '', '+ ' + fmt(b.size) + ' ' + b.name.toLowerCase());
+      var cy = Math.max(y, ly);
+      c.style.top = cy + 'px'; co.appendChild(c); ly = cy + 22;
+    }
+    y += h;
+  }
+  if (s.call){
+    var rh = 0; for (var k = 0; k < CALL_START[s.call]; k++) rh += Math.max(BLOCKS[k].size * sc, 3);
+    var bar = el('i'); bar.style.top = '0px'; bar.style.height = rh + 'px'; brk.appendChild(bar);
+    var r = el('p', 'r', 'Model call ' + s.call + ' reads all of this');
+    r.style.top = Math.max(rh - 22, ly) + 'px';
+    if (revealed && n > CALL_START[s.call]) r.style.top = Math.max(0, Math.min(rh - 44, ly)) + 'px';
+    co.appendChild(r);
+  }
+  var tot = sizeUpTo(n);
+  var t = $('stackTot'); t.textContent = '';
+  t.appendChild(document.createTextNode(fmt(tot) + ' characters, about ' + fmt(tok(tot)) + ' tokens'));
+  if (revealed && s.last > s.first){ t.appendChild(document.createTextNode(' · ')); t.appendChild(el('b', '', '+' + fmt(tot - sizeUpTo(s.first)) + ' this step')); }
+  $('stackNote').textContent = 'Blocks stack in the order the model reads them. Box height is this run\'s final context, ' + fmt(FINAL) + ' characters. Orange outline: added ' + (revealed ? 'this step' : 'so far') + '. Orange bar: what the current model call reads.';
+  col.setAttribute('aria-label', n + ' blocks in the context, ' + fmt(tot) + ' characters');
+  fillLegend($('legend'), n);
+}
+function fillLegend(ul, n){
+  ul.textContent = '';
+  var tot = {}; SRC_ORDER.forEach(function(k){ tot[k] = 0; });
+  for (var j = 0; j < n; j++) tot[BLOCKS[j].src] += BLOCKS[j].size;
+  SRC_ORDER.forEach(function(k){
+    var li = el('li'), sw = el('span', 'sw'); sw.style.background = 'var(' + SRC[k].v + ')';
+    li.appendChild(sw); li.appendChild(el('span', '', SRC[k].name));
+    li.appendChild(el('span', 'num', k === 'hook' && tot[k] === 0 ? '0, check passed' : fmt(tot[k])));
+    ul.appendChild(li);
+  });
+}
+
+/* ---------- the model's exact view ---------- */
+function exactView(n){
+  var box = el('section', 'ev'); box.setAttribute('aria-label', "The model's exact view");
+  box.appendChild(el('h3', '', "The model's exact view" + (STEPS[i].call ? ' at call ' + STEPS[i].call : ' now')));
+  box.appendChild(el('p', 'small', 'The three blocks that decide most steps, as plain text. The model reads these and everything else in the stack, in one request.'));
+  var g = el('div', 'g');
+  var lastRes = null; for (var j = n - 1; j >= 0; j--){ if (BLOCKS[j].src === 'result'){ lastRes = BLOCKS[j]; break; } }
+  var parts = [['AGENTS.md', AGENTS], ['The tool list', TOOLS.map(function(t){ return t.name + ': ' + t.description; }).join('\n')], ['The last tool output', lastRes ? lastRes.text : 'None yet. The newest block is your prompt.']];
+  parts.forEach(function(p){ var d = el('div'); d.appendChild(el('p', 'label', p[0])); var pr = el('pre', '', p[1]); pr.tabIndex = 0; d.appendChild(pr); g.appendChild(d); });
+  box.appendChild(g);
+  var det = el('details'); det.appendChild(el('summary', '', 'Every block, in order (' + n + ' blocks, ' + fmt(sizeUpTo(n)) + ' characters)'));
+  for (var k = 0; k < n; k++){
+    var b = BLOCKS[k], w = el('div', 'blk'); w.style.borderLeftColor = 'var(' + SRC[b.src].v + ')';
+    w.appendChild(el('p', 'label', 'Step ' + (b.step + 1) + ' · ' + b.name + ' · ' + fmt(b.size)));
+    var pre = el('pre', '', b.text); pre.tabIndex = 0; w.appendChild(pre); det.appendChild(w);
+  }
+  box.appendChild(det);
+  return box;
+}
+
+/* ---------- panel ---------- */
+function render(){
+  var s = STEPS[i];
+  if (fig.parentNode !== figStore) figStore.appendChild(fig);
+  panel.textContent = '';
+  if (!revealed){
+    panel.appendChild(el('p', 'who', 'Step ' + (i + 1) + ' of ' + STEPS.length + ' · Model call ' + s.call + ' · your turn'));
+    panel.appendChild(el('h2', '', 'Predict: ' + s.ask));
+    panel.appendChild(el('p', 'body', 'Below is what the model reads right now. Say your answer, then press Next to reveal.'));
+    panel.appendChild(exactView(shown()));
+    return;
+  }
+  panel.appendChild(el('p', 'who', 'Step ' + (i + 1) + ' of ' + STEPS.length + ' · ' + s.who));
+  var h = el('h2'); h.appendChild(chip(s.kind)); h.appendChild(document.createTextNode(title(s))); panel.appendChild(h);
+  panel.appendChild(el('p', 'body', s.body));
+  if (exact) panel.appendChild(exactView(STEPS[i].call ? CALL_START[s.call] : shown()));
+  var dl = el('dl', 'kv');
+  [['The model sees', s.sees], ['Decides, and why', s.decides], ['Who runs it', s.runs]].forEach(function(r){ dl.appendChild(el('dt', '', r[0])); dl.appendChild(el('dd', '', r[1])); });
+  panel.appendChild(dl);
+  panel.appendChild(el('p', 'label', 'In order: what leaves, what acts, what comes back'));
+  var ol = el('ol', 'flow');
+  s.flow.forEach(function(f){
+    var li = el('li', 'card' + (f.t === 'x' ? ' out' : ''));
+    if (f.t === 'b') li.style.borderLeftColor = 'var(' + SRC[f.src].v + ')';
+    var hd = el('div', 'head');
+    hd.appendChild(el('span', '', f.name + (f.role ? ' · ' + f.role : '')));
+    hd.appendChild(el('span', 'plus', f.t === 'b' ? '+' + fmt(f.size) + ' to the context' : 'outside the context'));
+    li.appendChild(hd);
+    if (f.t === 'x') li.appendChild(el('p', '', f.text));
+    else { var pre = el('pre', f.src === 'reason' ? 'rs' : '', f.text); pre.tabIndex = 0; li.appendChild(pre); }
+    if (f.src === 'reason' && f.name === 'Reasoning' && (i === 1)) li.appendChild(el('p', 'small', 'Written for this example. Whether earlier reasoning is sent again in later requests depends on the harness; this one keeps it.'));
+    ol.appendChild(li);
+  });
+  panel.appendChild(ol);
+  if (s.fig) panel.appendChild(fig);
+  if (s.judge){
+    var j = el('div', 'note'); j.appendChild(el('p', 'label', 'Your turn')); j.appendChild(el('p', '', s.judge));
+    var bt = el('button', 'btn', 'See the whole run (2)'); bt.type = 'button'; bt.style.marginTop = '8px';
+    bt.addEventListener('click', function(){ setTab('sum'); });
+    j.appendChild(bt); panel.appendChild(j);
+  }
+}
+
+function go(){
+  $('back').disabled = (i === 0);
+  $('next').disabled = (i === STEPS.length - 1 && revealed);
+  $('reveal').disabled = revealed;
+  $('view').setAttribute('aria-pressed', exact || !revealed ? 'true' : 'false');
+  buildRail(); render(); drawLoop(); drawStack();
+}
+function jump(){ if (tab !== 'run') return; var c = $('ctrls'); var top = c.getBoundingClientRect().top + window.scrollY - 6; if (Math.abs(window.scrollY - top) > 2) window.scrollTo(0, top); }
+function next(){
+  if (!revealed){ revealed = true; go(); return; }
+  if (i < STEPS.length - 1){ i++; revealed = !(predict.checked && STEPS[i].ask); go(); jump(); }
+}
+function back(){ if (i > 0){ i--; revealed = true; go(); jump(); } }
+
+/* ---------- summary tab ---------- */
+function buildSummary(){
+  var reads = 0, calls = [];
+  for (var c = 1; c <= 6; c++){ calls.push(sizeUpTo(CALL_START[c])); reads += sizeUpTo(CALL_START[c]); }
+  $('sumLede').textContent = 'Your prompt was ' + fmt(PROMPT.length) + ' characters. By the end the context held ' + fmt(FINAL) + ' characters (about ' + fmt(tok(FINAL)) + ' tokens) in ' + BLOCKS.length + ' blocks. Because each of the 6 model calls reads the whole context again, the run sent ' + fmt(reads) + ' characters to the model in total (about ' + fmt(tok(reads)) + ' tokens), not ' + fmt(FINAL) + '.';
+  var bars = $('bars'), xax = $('xax'); bars.textContent = ''; xax.textContent = '';
+  STEPS.forEach(function(s, k){
+    var c = el('div', 'c'), tot = sizeUpTo(s.last);
+    SRC_ORDER.forEach(function(src){
+      var v = 0; for (var j = 0; j < s.last; j++) if (BLOCKS[j].src === src) v += BLOCKS[j].size;
+      if (v){ var sp = el('span'); sp.style.height = (100 * v / FINAL) + '%'; sp.style.background = 'var(' + SRC[src].v + ')'; c.appendChild(sp); }
+    });
+    var lb = el('b', '', (tot / 1000).toFixed(1) + 'k'); lb.style.bottom = 'calc(' + (100 * tot / FINAL) + '% + 2px)'; c.appendChild(lb);
+    bars.appendChild(c);
+    var x = el('div'); x.appendChild(el('div', '', String(k + 1)));
+    var first = s.call && CALL_START[s.call] === s.first;
+    x.appendChild(el('div', 'm', first ? 'call ' + s.call : ' '));
+    xax.appendChild(x);
+  });
+  fillLegend($('legend2'), BLOCKS.length);
+  var tb = $('sumTable').tBodies[0]; tb.textContent = '';
+  STEPS.forEach(function(s, k){
+    var tr = el('tr');
+    var add = s.flow.filter(function(f){ return f.t === 'b'; });
+    var addCell = el('td');
+    if (!add.length) addCell.textContent = k === 13 ? 'Nothing: the hook passed' : 'Nothing';
+    add.forEach(function(f, j){ var sp = el('span'); var dt = el('span', 'dot'); dt.style.background = 'var(' + SRC[f.src].v + ')'; sp.appendChild(dt); sp.appendChild(document.createTextNode(f.name + ' ' + fmt(f.size) + (j < add.length - 1 ? ', ' : ''))); addCell.appendChild(sp); });
+    var cells = [String(k + 1), KIND[s.kind] + ': ' + title(s), s.call ? 'Call ' + s.call + ', reads ' + fmt(sizeUpTo(CALL_START[s.call])) : 'None', null, fmt(sizeUpTo(s.last) - sizeUpTo(s.first)), fmt(sizeUpTo(s.last))];
+    var heads = ['Step', 'Stage', 'Model call', 'Added', 'Added', 'Context after'];
+    cells.forEach(function(v, j){
+      var td = j === 3 ? addCell : el('td', j >= 4 ? 'num' : '', v);
+      td.setAttribute('data-l', j === 3 ? 'Added to context' : heads[j]); tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+  // goal checks, run live on the report and the rerun text
+  var nums = function(t, re){ var m = t.match(re); return m ? parseFloat(m[1]) : NaN; };
+  var rr1 = nums(FIT_OUT, /all homes: n = 2930, slope = ([\d.]+)/), rr2 = nums(FIT_OUT, /area <= 4000: n = 2925, slope = ([\d.]+)/);
+  var rp1 = nums(REPORT, /all homes \(n = 2,930\): slope \$([\d.]+)/), rp2 = nums(REPORT, /\(n = 2,925\): slope \$([\d.]+)/);
+  var match = Math.abs(Math.round(rr1 * 100) / 100 - rp1) < 1e-9 && Math.abs(Math.round(rr2 * 100) / 100 - rp2) < 1e-9 && REPORT.indexOf('R-squared 0.500') >= 0 && REPORT.indexOf('R-squared 0.518') >= 0 && FIT_OUT.indexOf('R-squared = 0.500') >= 0 && FIT_OUT.indexOf('R-squared = 0.518') >= 0;
+  var homes = ['160,000', '183,850', '184,750', '745,000', '755,000'].every(function(p){ return REPORT.indexOf(p) >= 0; });
+  var checks = [
+    [true, 'reports/fit-report.md exists (written at step 11).'],
+    [match, 'Every number reruns: the rerun at step 12 prints slopes ' + rr1 + ' and ' + rr2 + '; the report says ' + rp1 + ' and ' + rp2 + ', with R-squared 0.500 and 0.518 in both.'],
+    [REPORT.indexOf('n = 2,930') >= 0 && REPORT.indexOf('n = 2,925') >= 0, 'The report names n for each number: 2,930 and 2,925 homes.'],
+    [REPORT.indexOf('filter area <= 4000') >= 0, 'The report shows the filter: area <= 4000.'],
+    [homes, 'The five homes over 4,000 sq ft are named, with their prices, not dropped silently.'],
+    [REPORT.indexOf('Limits:') >= 0, 'The report says what was not checked: no held-out homes, no causal claim.']
+  ];
+  var ul = $('goalList'); ul.textContent = '';
+  checks.forEach(function(c){ var li = el('li'); li.appendChild(el('b', c[0] ? 'y' : 'n', c[0] ? 'Yes' : 'No')); li.appendChild(el('span', '', c[1])); ul.appendChild(li); });
+  $('judge2').textContent = 'Meeting the rule is not the same as being right. ' + STEPS[13].judge;
+}
+
+function setTab(t){
+  tab = t;
+  $('tab-run').setAttribute('aria-selected', t === 'run'); $('tab-sum').setAttribute('aria-selected', t === 'sum');
+  $('view-run').hidden = t !== 'run'; $('view-sum').hidden = t !== 'sum';
+  if (t === 'run'){ drawLoop(); drawStack(); }
+}
+
+$('next').addEventListener('click', next);
+$('back').addEventListener('click', back);
+$('reveal').addEventListener('click', function(){ revealed = true; go(); });
+$('reset').addEventListener('click', function(){ i = 0; revealed = true; exact = false; go(); });
+$('view').addEventListener('click', function(){ if (!revealed) return; exact = !exact; go(); });
+$('tab-run').addEventListener('click', function(){ setTab('run'); });
+$('tab-sum').addEventListener('click', function(){ setTab('sum'); });
+predict.addEventListener('change', function(){ revealed = true; go(); this.blur(); });
+document.addEventListener('keydown', function(e){
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  var tag = (e.target && e.target.tagName) || '';
+  if (e.target && (e.target.type === 'text' || tag === 'TEXTAREA')) return;
+  if (e.key === 't' || e.key === 'T'){ var r = document.documentElement; var dark = r.style.colorScheme ? r.style.colorScheme === 'dark' : r.getAttribute('data-theme') === 'dark'; r.style.colorScheme = dark ? 'light' : 'dark'; return; }
+  if (e.key === '1'){ setTab('run'); return; }
+  if (e.key === '2'){ setTab('sum'); return; }
+  if (tab !== 'run') return;
+  if (e.key === 'v' || e.key === 'V'){ $('view').click(); return; }
+  if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && tag !== 'BUTTON' && tag !== 'INPUT' && tag !== 'SUMMARY')){ next(); e.preventDefault(); }
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp'){ back(); e.preventDefault(); }
+});
+var lastW = -1, lastH = -1;
+var ro = new ResizeObserver(function(){ var w = $('loop').clientWidth, h = $('col').clientHeight; if (tab === 'run' && (w !== lastW || h !== lastH)){ lastW = w; lastH = h; drawLoop(); drawStack(); } });
+ro.observe($('loop')); ro.observe($('col'));
+buildSummary();
+go();
+}
+</script>
+</body>
+</html>
