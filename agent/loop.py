@@ -71,7 +71,7 @@ def run_agent(model, homes: list[Home] | None = None, columns: int = 82, max_cal
                 return run
             context.append(Block("hook", "Hook feedback", problem, reply.pieces[-1].step))
             continue
-        decision = gate(reply.command)  # paths checked against the rules in AGENTS.md
+        decision = gate(reply.command)  # paths checked against the harness's permission rules, not AGENTS.md
         if decision.allowed:
             output = shell.run(reply.command)
         else:

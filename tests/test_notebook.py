@@ -2,7 +2,7 @@
 
 The first test reads the saved outputs, so a stale notebook (code changed, outputs not) fails it
 without needing a kernel. The second executes the notebook in a fresh kernel and checks the same
-numbers, which is what the launch links (Colab, Binder) rely on.
+numbers, which is what the Colab link relies on.
 """
 
 from pathlib import Path

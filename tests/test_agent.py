@@ -272,3 +272,19 @@ def test_block_is_immutable():
     b = Block("you", "Your prompt", PROMPT, 1)
     with pytest.raises(Exception):
         b.text = "changed"
+
+
+# --- the site export ------------------------------------------------------------------------
+
+def test_the_site_export_script_reproduces_the_pinned_numbers(run, homes):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("export_site_data", ROOT / "scripts" / "export_site_data.py")
+    export = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(export)
+    ref = export.reference(run, homes)
+    assert (ref["ctx:sent"]["mean"], ref["ctx:final"]["mean"]) == (17586, 5140)
+    assert round(ref["fit:drop-partial-three:slope"]["mean"], 3) == 118.124
+    module = export.data_module(run, homes, 82)
+    assert "scripts/export_site_data.py" in module.splitlines()[0]
+    assert module.count('{ src: "') == 22

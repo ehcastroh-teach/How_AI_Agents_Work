@@ -24,15 +24,15 @@ Three parts, one repo. Part 1 is here. Parts 2 and 3 are planned and have no fil
 
 | Order | Notebook | What it covers | Launch |
 |---|---|---|---|
-| 1 | `01_one_agent_run.ipynb` | Run a small agent loop on a real regression audit, read what the model reads at each call, test the gate and the hook, then judge the report (about 45 min) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ehcastroh-teach/How_AI_Agents_Work/blob/main/01_one_agent_run.ipynb) [![Launch Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/ehcastroh-teach/How_AI_Agents_Work/HEAD?labpath=01_one_agent_run.ipynb) |
+| 1 | `01_one_agent_run.ipynb` | Run a small agent loop on a real regression audit, read what the model reads at each call, test the gate and the hook, then judge the report (about 45 min) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ehcastroh-teach/How_AI_Agents_Work/blob/main/01_one_agent_run.ipynb) |
 
-The notebook and the `agent/` package use only the Python standard library, so nothing needs installing to read, run or launch them.
+The notebook and the `agent/` package use only the Python standard library, so nothing needs installing to read or run them. The Colab link opens the notebook; its first cell fetches the course files, and the author has not yet run all cells in Colab. Binder is not offered.
 
 ### What is in the repo
 
 | Path | What it is |
 |---|---|
-| `agent/` | The agent loop and everything around it: `loop.py` (the while loop), `scripted_model.py` (a model that is a script), `shell.py` (the permission gate, an emulated shell and the stop hook), `accounting.py` (context sizes), `judge.py` (the four fits of Part 4), `data.py` (the data and a least-squares fit) |
+| `agent/` | The agent loop and everything around it: `loop.py` (the while loop), `scripted_model.py` (a model that is a script), `shell.py` (the permission gate, an emulated shell and the stop hook), `accounting.py` (context sizes), `judge.py` (the four fits of notebook section 4), `data.py` (the data and a least-squares fit) |
 | `01_one_agent_run.ipynb` | The notebook, saved with its outputs |
 | `docs/agent-run.html` | The step-through lesson page: 14 steps, the context stack, the exact blocks. Open it in a browser after cloning. It is one file and runs offline |
 | `data/ames.csv` | The Ames Housing data, 2,930 homes by 82 columns. See `data/DATA_NOTICE.md` |
@@ -72,7 +72,7 @@ To re-execute the notebook and refresh its saved outputs: `uv run jupyter nbconv
 - **Tool call** - structured text in a reply that names a tool and its arguments; the model never runs it
 - **Permission gate** - a fixed check on a tool call before anything runs
 - **Before-stop hook** - a fixed command that runs when the model replies with no tool call, and can send the run back for another call
-- **AGENTS.md** - the project's rules, read by the harness and resent on every call
+- **AGENTS.md** - the project's rules, written as instructions for the model: the harness reads the file and resends it on every call. It does not enforce anything; permissions come from the harness's own settings
 
 ## Further Reading
 

@@ -13,7 +13,9 @@ from dataclasses import dataclass, field
 from .data import BIG_AREA, Home, big_homes, column_summary, fit_price_on_area
 from .texts import FIT_R, HOOK_CMD
 
-WRITABLE = ("reports/", "log.md")  # AGENTS.md: "Write only to reports/ and log.md."
+# The harness's own permission rules for this project: writes go to reports/ and log.md, data/ is read-only.
+# AGENTS.md asks the model for the same thing, but only as text it reads. These rules are what enforces it.
+WRITABLE = ("reports/", "log.md")
 
 
 @dataclass(frozen=True)
@@ -23,7 +25,7 @@ class Decision:
 
 
 def gate(command: str) -> Decision:
-    """The permission gate. data/ is read-only; writes go to reports/ and log.md only."""
+    """The permission gate: the harness's own rules, not AGENTS.md. data/ is read-only; writes go to reports/ and log.md only."""
     targets = re.findall(r"(?:cat >|>>)\s*(\S+)", command)
     for path in targets:
         if not path.startswith(WRITABLE[0]) and path != WRITABLE[1]:

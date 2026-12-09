@@ -65,7 +65,7 @@ kbd{font-family:var(--mono);font-size:.9em;border:2px solid var(--rule);border-r
 </style>
   <p class="eyebrow">Agent</p>
   <h1>One agent run, step by step</h1>
-  <p class="lede">Follow one prompt from Enter to the goal: where the run is in the loop, what the model reads and writes, who runs each action, and what is added to the context for the next model call. A saved example written from the class Ames data, not a live run, so a real run will differ in the details. The Agent Playbook (coming) is built to replay the same kind of run many times per rung, so you can see how often this path is taken.</p>
+  <p class="lede">Follow one prompt from Enter to the goal: where the run is in the loop, what the model reads and writes, who runs each action, and what is added to the context for the next model call. A saved example written from the class Ames data, not a live run, so a real run will differ in the details.</p>
   <div class="task"><p class="label">The prompt</p><p id="promptText"></p></div>
   <div class="tabs" role="tablist" aria-label="Views">
     <button class="tab" role="tab" id="tab-run" aria-selected="true" aria-controls="view-run" type="button">1 · Step through</button>
@@ -319,7 +319,7 @@ var STEPS = [
     gate: "allowed",
     flow: [
       { t: "b", src: "call", name: "Tool call", text: call("Rscript -e 'd <- read.csv(\"data/ames.csv\"); print(dim(d)); print(summary(d[, c(\"area\", \"price\")]))'"), role: "Leaves the model as structured data" },
-      { t: "x", name: "Permission gate", text: "It only reads data/, which AGENTS.md allows. Allowed. No hook is set for this event in this example. The gate's decision is not added to the context." }
+      { t: "x", name: "Permission gate", text: "It only reads data/, which the harness's permission rules allow. Those rules are the harness's own settings, not read from AGENTS.md. Allowed. No hook is set for this event in this example. The gate's decision is not added to the context." }
     ] },
   { kind: "observe", title: "Observe: what came back", who: "Tool result enters the context", call: 0,
     nodes: ["tool", "result", "harness"], focus: "result", edges: ["tool-result", "result-harness", "harness-model"],
@@ -425,7 +425,7 @@ var STEPS = [
     runs: "The harness runs the hook, then hands the final reply to you.",
     hook: true,
     flow: [ { t: "x", name: "Before-stop hook", text: "" } ],
-    judge: "Judge it: the agent dropped all five homes together. What if you drop only the three partial sales, or only the two expensive homes? We will check it on the scatter plot later. In the Agent Playbook (coming), this is a trajectory grader: a code check over the run's steps, not a reading of the final report alone." }
+    judge: "Judge it: the agent dropped all five homes together. What if you drop only the three partial sales, or only the two expensive homes? The course notebook (section 4) fits all four options on the same 2,930 homes. A code check over the run's steps can count and match; it cannot weigh this choice." }
 ];
 
 /* ---------- the hook check runs here, on the report text ---------- */
