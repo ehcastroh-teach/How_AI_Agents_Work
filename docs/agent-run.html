@@ -396,7 +396,7 @@ var STEPS = [
   { kind: "check", title: "Check: every number reruns", who: "Model call 5: reasoning, tool call, result", call: 5,
     nodes: ["harness", "model", "call", "gate", "tool", "result"], focus: "call", edges: ["harness-model", "model-call", "call-gate", "gate-tool", "tool-result"],
     ask: "The report is written. Is the agent done? What must happen first?",
-    body: "Writing the report does not meet the stop rule. The rule asks for numbers that rerun, so the model reruns the script it saved.",
+    body: "Writing the report does not meet the stop rule. The rule asks for numbers that rerun, so the model asks for the script it saved to be rerun.",
     sees: "The report it wrote (inside its own tool call) and the stop rule in AGENTS.md.",
     decides: "Not done yet: rerun reports/fit.R and compare each number with fit-report.md.",
     runs: "Gate checks the run; the emulated shell reruns the script.",
