@@ -399,7 +399,7 @@ var STEPS = [
     body: "Writing the report does not meet the stop rule. The rule asks for numbers that rerun, so the model asks for the script it saved to be rerun.",
     sees: "The report it wrote (inside its own tool call) and the stop rule in AGENTS.md.",
     decides: "Not done yet: rerun reports/fit.R and compare each number with fit-report.md.",
-    runs: "Gate checks the run; the emulated shell reruns the script.",
+    runs: "Gate checks the run; the emulated shell reruns the script, with the fit computed in Python.",
     gate: "allowed",
     flow: [
       { t: "b", src: "reason", name: "Reasoning", text: "The report is written, but AGENTS.md says every number must rerun. Rerun the script and compare its output with fit-report.md.", role: "Leaves the model as text" },
